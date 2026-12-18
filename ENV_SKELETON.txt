@@ -1,0 +1,43 @@
+# ============================================================
+# 把这个文件的内容复制到同目录的 .env（注意：文件名就是 ".env"），
+# 然后把下面标【自己填】的行填好。填完保存即可。
+# ============================================================
+
+# 平台
+PLATFORM=wecom
+
+# 同机多套桥必须各自一个实例标识（本机还有 CC 桥在跑，这里必须不同）
+BRIDGE_INSTANCE=ollama
+
+# ---------- 企业微信（智能机器人 · 长连接）----------
+# 【自己填】机器人凭证（企微机器人管理页里的 bot id / bot secret）
+WECOM_BOT_ID=
+WECOM_BOT_SECRET=
+# 【自己填】白名单：只允许这些 userid 指挥，逗号分隔。留空=拒绝启动；
+# 想对所有人开放就加一行 WECOM_ALLOW_ANYONE=1
+WECOM_ALLOWED_USERIDS=
+# WECOM_ALLOW_ANYONE=1
+# 机器人在企微里显示的名字（用于剥掉正文开头的 @名字）
+WECOM_BOT_NAME=本地AI
+
+# ---------- 执行 agent：本地 Ollama ----------
+CC_HARNESS=ollama
+CC_OLLAMA_MODEL=qwen3:4b
+CC_OLLAMA_BASE_URL=http://127.0.0.1:11434
+CC_OLLAMA_NUM_CTX=8192
+CC_OLLAMA_NUM_PREDICT=512
+
+# ---------- 设备控制 MQTT（发到 hub/command/p4）----------
+CC_MQTT_HOST=127.0.0.1
+CC_MQTT_PORT=1883
+# 发出指令后等设备 ack 的秒数（超时 = 设备可能离线）
+CC_MQTT_ACK_TIMEOUT=30
+
+# ---------- 运行 ----------
+CC_CWD=/home/pi/Agent-Ops-Ollama-Bridge
+CC_TIMEOUT_SEC=600
+CC_MAX_CONCURRENT=2
+CC_APPROVAL=0
+CC_SHOW_USAGE=1
+CC_PROGRESS_SEC=90
+CC_PROGRESS_HEARTBEAT_SEC=60

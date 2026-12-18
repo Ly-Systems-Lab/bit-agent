@@ -1,0 +1,23 @@
+# 桥的第三方依赖：requests / websocket-client / pycryptodome / paho-mqtt，
+# 其余全部是标准库（argparse/json/logging/os/queue/re/sqlite3/subprocess/sys/
+# tempfile/threading/time/uuid/datetime/hashlib/urllib）。
+# paho-mqtt 只在 `CC_BUS=1`（跨设备总线）或 `CC_HARNESS=ollama` 的设备控制工具
+# 真正被调用时才 import；不开总线、不调工具的实例用不到它。
+#
+# 实测版本（Windows 11 + Python 3.14.6）：requests 2.34.2 / websocket-client 1.9.2 /
+#     pycryptodome 4.3.0（2026-11-12）
+# 装法见 docs/claude-code-wecom-guide.md 的「开始之前」一节。
+requests>=2.28
+websocket-client>=1.6
+# 只用来解**加密的图片消息**（AES-256-CBC）。不装它文本照常，
+# 收到图片会明确回「没装 pycryptodome ⇒ 解不了」，不会静默失败。
+pycryptodome>=3.18
+
+# 只有跑**飞书入口**才需要（`PLATFORM=feishu`）。不装的话启动预检直接拒绝启动并说明原因，
+# 企微 / Slack 文本入口一条都不受影响 —— 所以**故意不进上面的必需项**。
+# 装：pip install "lark-oapi>=1.7"（纯 Python 包，无需编译）
+# lark-oapi>=1.7
+
+# 跨设备任务信封（CC_BUS=1，v2.2.0）与本地 AI harness 的设备控制工具。**只在用到时 import** ——
+# 不开总线、不用 ollama harness 的实例装不装都不影响启动；需要而没装时会明确报出来。
+paho-mqtt>=2.0,<3
