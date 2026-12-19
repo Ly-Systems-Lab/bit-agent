@@ -152,8 +152,9 @@ def test_trim():
     for _ in range(4):
         hist.append({"role": "user", "content": "问" * 250})
         hist.append({"role": "assistant", "content": "",
-                     "tool_calls": [{"function": {"name": "p4_control",
-                                                  "arguments": {"cmd": "music"}}}]})
+                     "tool_calls": [{"function": {"name": "device_control",
+                                                  "arguments": {"device": "p4",
+                                                                "cmd": "music"}}}]})
         hist.append({"role": "tool", "content": '{"ok": true}'})
         hist.append({"role": "assistant", "content": "答" * 100})
     last = {"role": "user", "content": "最后一句"}
@@ -185,16 +186,96 @@ def test_tool_validation_and_mqtt():
     r = OllamaRunner()
     res = r._exec_tool("nope", {})
     check("未知工具被拒", not res["ok"] and "未知工具" in res["error"])
-    res = r._exec_tool("p4_control", {"cmd": "spin"})
+    res = r._exec_tool("device_control", {"device": "p4", "cmd": "spin"})
     check("未知 cmd 被拒", not res["ok"] and "未知 cmd" in res["error"])
-    res = r._exec_tool("p4_control", {"cmd": "music", "arg": "start"})
+    res = r._exec_tool("device_control",
+                       {"device": "p4", "cmd": "music", "arg": "start"})
     check("未知 arg 被拒", not res["ok"] and "未知 arg" in res["error"])
+    res = r._exec_tool("device_control", {"device": "nope", "cmd": "music"})
+    check("未知 device 被拒", not res["ok"] and "未知 device" in res["error"])
+    res = r._exec_tool("device_control",
+                       {"device": "p4", "cmd": "close_all", "arg": "close"})
+    check("close_all 不接受 arg",
+          not res["ok"] and "不接受 arg" in res["error"])
+    res = r._exec_tool("device_control",
+                       {"device": "car", "cmd": "spin", "direction": "left"})
+    check("direction 只允许 balance spin",
+          not res["ok"] and "direction" in res["error"])
+    res = r._exec_tool("device_control",
+                       {"device": "balance", "cmd": "forward",
+                        "direction": "left"})
+    check("direction 只用于 spin",
+          not res["ok"] and "只用于" in res["error"])
+    res = r._exec_tool("device_control",
+                       {"device": "balance", "cmd": "forward", "duration": 2})
+    check("工具不暴露 duration", not res["ok"] and "duration" in res["error"])
 
-    def boom(payload, timeout=None):
+    # 三设备命令路由 + 模糊设备指代保护
+    calls = []
+
+    def fake(payload, timeout=None, device="p4"):
+        calls.append((device, dict(payload), timeout))
+        return {"ok": True, "id": payload["id"], "cmd": payload["cmd"]}
+
+    r._mqtt_publish_ack = fake
+    res = r._exec_tool("device_control", {"device": "car", "cmd": "stop"})
+    check("car stop 路由到 car 主题",
+          res["ok"] and calls[-1][0] == "car" and calls[-1][1]["cmd"] == "stop")
+    res = r._exec_tool("device_control",
+                       {"device": "balance", "cmd": "forward"})
+    check("balance forward 不带 duration",
+          res["ok"] and calls[-1][0] == "balance"
+          and calls[-1][1]["cmd"] == "forward"
+          and "duration" not in calls[-1][1])
+    res = r._exec_tool("device_control",
+                       {"device": "balance", "cmd": "spin",
+                        "direction": "right"})
+    check("balance spin 带 direction=right",
+          res["ok"] and calls[-1][1].get("direction") == "right")
+    res = r._exec_tool("device_control",
+                       {"device": "曼波小车", "cmd": "spin"})
+    check("device 中文别名归一", res["ok"] and calls[-1][0] == "car")
+    before = len(calls)
+    r._current_user_text = "让小车停一下"
+    res = r._exec_tool("device_control", {"device": "balance", "cmd": "stop"})
+    check("只说「小车」⇒ 不执行、要求反问",
+          not res["ok"] and "反问" in res["error"] and len(calls) == before,
+          res.get("error"))
+    res = r._exec_tool("device_control", {"device": "p4", "cmd": "close_all"})
+    check("只说「小车」不能落到 P4",
+          not res["ok"] and "不是 P4" in res["error"] and len(calls) == before)
+    r._current_user_text = "让曼波小车停一下"
+    res = r._exec_tool("device_control", {"device": "car", "cmd": "stop"})
+    check("明确说曼波小车 ⇒ 放行", res["ok"] and len(calls) == before + 1)
+    r._current_user_text = "让平衡小车报个状态"
+    res = r._exec_tool("device_control",
+                       {"device": "balance", "cmd": "status"})
+    check("明确说平衡小车 ⇒ 放行",
+          res["ok"] and calls[-1][0] == "balance")
+    # P4 播放音乐却误传 arg=open ⇒ 代码兜底去掉 arg（不带 arg 才是播放）
+    r._current_user_text = "帮我让平板来播放音乐吧"
+    res = r._exec_tool("device_control",
+                       {"device": "p4", "cmd": "music", "arg": "open"})
+    check("播放意图下 arg=open 被纠正为播放（不带 arg）",
+          res["ok"] and calls[-1][1]["cmd"] == "music"
+          and "arg" not in calls[-1][1], str(calls[-1]))
+    r._current_user_text = "帮我让p4打开音乐应用，先不播放"
+    res = r._exec_tool("device_control",
+                       {"device": "p4", "cmd": "music", "arg": "open"})
+    check("明确只打开不播放时保留 arg=open",
+          res["ok"] and calls[-1][1].get("arg") == "open", str(calls[-1]))
+    r._current_user_text = "帮我关闭这个音乐吧"
+    res = r._exec_tool("device_control",
+                       {"device": "p4", "cmd": "music", "arg": "close"})
+    check("关闭音乐保留 arg=close",
+          res["ok"] and calls[-1][1].get("arg") == "close", str(calls[-1]))
+    r._current_user_text = ""
+
+    def boom(payload, timeout=None, device="p4"):
         raise OllamaMqttError("MQTT 连接失败（broker 未运行？）：refused")
 
     r._mqtt_publish_ack = boom
-    res = r._exec_tool("p4_control", {"cmd": "music"})
+    res = r._exec_tool("device_control", {"device": "p4", "cmd": "music"})
     check("MQTT 连接失败变成工具错误（不抛穿）",
           not res["ok"] and "MQTT 连接失败" in res["error"], res.get("error"))
 
@@ -231,6 +312,28 @@ def test_tool_validation_and_mqtt():
         check("connect 失败 ⇒ OllamaMqttError", "MQTT 连接失败" in err, err)
         check("用 paho 2.x 的 CallbackAPIVersion.VERSION2", used_api == [(2,)],
               str(used_api))
+        # TLS / 账号配置校验（不联网；缺项或文件不存在都要明确报错）
+        probes = (
+            ("TLS 缺项被拒",
+             OllamaRunner(mqtt_ca="a", mqtt_cert="b", mqtt_key=""),
+             "TLS 配置不完整"),
+            ("账号只有用户没密码被拒",
+             OllamaRunner(mqtt_host="x", mqtt_port=8883,
+                          mqtt_user="agent", mqtt_password=""),
+             "账号配置不完整"),
+            ("TLS 文件不存在被拒",
+             OllamaRunner(mqtt_host="x", mqtt_port=8883,
+                          mqtt_ca="__no_ca__", mqtt_cert="__no_cert__",
+                          mqtt_key="__no_key__"),
+             "文件不存在"),
+        )
+        for label, rx, want in probes:
+            got = ""
+            try:
+                rx._mqtt_publish_ack({"v": 1, "id": "x", "cmd": "music"})
+            except OllamaMqttError as e:
+                got = str(e)
+            check(label, want in got, got)
     finally:
         for k, v in saved.items():
             if v is None:
@@ -293,23 +396,27 @@ def test_tool_roundtrip():
     seen = []
     r._chat = fake_chat_seq([
         ({"role": "assistant", "content": "",
-          "tool_calls": [{"function": {"name": "p4_control",
-                                       "arguments": {"cmd": "music"}}}]},
+          "tool_calls": [{"function": {"name": "device_control",
+                                       "arguments": {"device": "p4",
+                                                     "cmd": "music"}}}]},
          "", False, False, {"prompt_eval_count": 200, "eval_count": 10}),
         ({"role": "assistant", "content": "音乐已开始播放"},
          "", False, False, {"prompt_eval_count": 260, "eval_count": 8}),
     ], seen)
     acked = []
+    devices = []
 
-    def fake_mqtt(payload, timeout=None):
+    def fake_mqtt(payload, timeout=None, device="p4"):
         acked.append(payload)
+        devices.append(device)
         return {"ok": True, "id": payload["id"], "cmd": payload["cmd"]}
 
     r._mqtt_publish_ack = fake_mqtt
     res = r.run("播放音乐", None, ".")
     check("调了两轮 chat", len(seen) == 2)
-    check("执行了 p4_control", len(acked) == 1 and acked[0]["cmd"] == "music"
-          and "arg" not in acked[0])
+    check("执行了 device_control (p4)",
+          len(acked) == 1 and acked[0]["cmd"] == "music"
+          and "arg" not in acked[0] and devices == ["p4"])
     check("最终文本是模型汇报", res["text"] == "音乐已开始播放")
     check("tools=1", res["tools"] == 1)
     check("第二轮 messages 带 tool 角色",
@@ -361,6 +468,132 @@ def test_no_think_and_truncation_retry():
           res3["is_error"] is True and "思考" not in res3["text"]
           and "截断" in res3["text"], res3["text"])
     check("两次截断只调了两轮", len(seen3) == 2)
+
+
+def test_device_skip_guard():
+    print("\n== 设备控制：模型未调工具却口头声称完成 ⇒ 强制重试 ==")
+    # 1) 首次偷懒，重试后调用工具，再正常汇报
+    r = OllamaRunner()
+    seen = []
+    r._chat = fake_chat_seq([
+        ({"role": "assistant", "content": "好的，已为你关闭平衡小车的网页遥控。"},
+         "", False, False, {"done_reason": "stop", "eval_count": 12}),
+        ({"role": "assistant", "content": "", "tool_calls": [
+            {"function": {"name": "device_control",
+                          "arguments": {"device": "balance", "cmd": "web_stop"}}}]},
+         "", False, False, {"done_reason": "stop", "eval_count": 38}),
+        ({"role": "assistant", "content": "平衡小车网页遥控已关闭。"},
+         "", False, False, {"done_reason": "stop", "eval_count": 8}),
+    ], seen)
+    calls = []
+    r._exec_tool = lambda name, args: (calls.append((name, args)) or
+                                       {"ok": True, "ack": {"ok": True}})
+    res = r.run("现在帮我让平衡小车关闭遥控吧", None, ".")
+    check("第一次偷懒被识别并重试", len(seen) == 3, str(len(seen)))
+    check("重试请求带【强制重试】提示",
+          "强制重试" in seen[1][0]["content"], seen[1][0]["content"][-120:])
+    check("重试后真的调了 device_control", len(calls) == 1
+          and calls[0][1].get("device") == "balance"
+          and calls[0][1].get("cmd") == "web_stop", str(calls))
+    check("最终正常汇报", res["ok"] is True
+          and res["text"] == "平衡小车网页遥控已关闭。" and res["tools"] == 1)
+    hist = r._shared["histories"].get(res["session_id"]) or []
+    check("假回复没进历史",
+          all("已为你关闭" not in (m.get("content") or "") for m in hist))
+
+    # 2) 连续偷懒 ⇒ 如实报错，绝不把假完成当结果
+    r2 = OllamaRunner()
+    seen2 = []
+    r2._chat = fake_chat_seq([
+        ({"role": "assistant", "content": "好的，已关闭。"},
+         "", False, False, {"done_reason": "stop", "eval_count": 8}),
+    ], seen2)
+    res2 = r2.run("让 P4 停止音乐", None, ".")
+    check("连续偷懒只试 1+2 次",
+          len(seen2) == 3, str(len(seen2)))
+    check("连续偷懒 ⇒ is_error 且不采信文字回复",
+          res2["is_error"] is True and "没有执行任何设备操作" in res2["text"]
+          and "已关闭" not in res2["text"], res2["text"])
+
+    # 3) 模糊「小车」按规范反问 ⇒ 是正确行为，不重试
+    r3 = OllamaRunner()
+    seen3 = []
+    r3._chat = fake_chat_seq([
+        ({"role": "assistant", "content": "您说的是曼波小车还是平衡小车呢？"},
+         "", False, False, {"done_reason": "stop", "eval_count": 15}),
+    ], seen3)
+    res3 = r3.run("让小车停一下", None, ".")
+    check("模糊指代反问不重试", len(seen3) == 1)
+    check("反问被正常采纳", res3["ok"] is True
+          and "曼波小车还是平衡小车" in res3["text"])
+
+    # 4) 模糊「小车」却口头声称完成 ⇒ 重试，直到反问或报错
+    r4 = OllamaRunner()
+    seen4 = []
+    r4._chat = fake_chat_seq([
+        ({"role": "assistant", "content": "好的，已帮你停下来了。"},
+         "", False, False, {"done_reason": "stop", "eval_count": 8}),
+        ({"role": "assistant", "content": "请问您说的是曼波小车还是平衡小车？"},
+         "", False, False, {"done_reason": "stop", "eval_count": 15}),
+    ], seen4)
+    res4 = r4.run("让小车停一下", None, ".")
+    check("模糊指代假完成被重试", len(seen4) == 2)
+    check("重试后按规范反问", res4["ok"] is True
+          and "曼波小车还是平衡小车" in res4["text"])
+
+    # 5) 普通聊天 / 能力询问不触发
+    r5 = OllamaRunner()
+    seen5 = []
+    r5._chat = fake_chat_seq([
+        ({"role": "assistant", "content": "平衡小车可以前进、后退、转圈等。"},
+         "", False, False, {"done_reason": "stop", "eval_count": 15}),
+    ], seen5)
+    res5 = r5.run("平衡小车能做什么？", None, ".")
+    check("能力询问不强制调工具", len(seen5) == 1 and res5["ok"] is True)
+
+    r6 = OllamaRunner()
+    seen6 = []
+    r6._chat = fake_chat_seq([
+        ({"role": "assistant", "content": "你好！"},
+         "", False, False, {"done_reason": "stop", "eval_count": 5}),
+    ], seen6)
+    res6 = r6.run("你好", None, ".")
+    check("普通聊天不触发", len(seen6) == 1 and res6["text"] == "你好！")
+
+    # 6) 重试耗尽但最后一句是在反问/确认 ⇒ 转述反问，不报技术错误
+    r7 = OllamaRunner()
+    seen7 = []
+    r7._chat = fake_chat_seq([
+        ({"role": "assistant", "content": "好的，已关闭。"},
+         "", False, False, {"done_reason": "stop", "eval_count": 8}),
+        ({"role": "assistant", "content": "好的，已帮你关闭P4面板。"},
+         "", False, False, {"done_reason": "stop", "eval_count": 10}),
+        ({"role": "assistant", "content": (
+            "好的，正在为P4面板关闭音乐应用并返回桌面。请确认是否只需关闭P4上的"
+            "所有应用（包括音乐），还是希望完全关机？")},
+         "", False, False, {"done_reason": "stop", "eval_count": 30}),
+    ], seen7)
+    res7 = r7.run("OK，现在帮我让平板关闭吧", None, ".")
+    check("重试耗尽但模型反问 ⇒ 转述反问而非报错",
+          len(seen7) == 3 and res7["ok"] is True
+          and res7["is_error"] is False and "请确认" in res7["text"],
+          res7["text"][:80])
+    hist7 = r7._shared["histories"].get(res7["session_id"]) or []
+    check("转述反问后假完成不进历史",
+          all("已关闭" not in (m.get("content") or "") for m in hist7))
+
+    # 7) 假完成 + 结尾问句仍应报错（不能把带问句的假成功当成反问转述）
+    r8 = OllamaRunner()
+    seen8 = []
+    r8._chat = fake_chat_seq([
+        ({"role": "assistant", "content": "好的，已关闭。还需要关闭其他吗？"},
+         "", False, False, {"done_reason": "stop", "eval_count": 15}),
+    ], seen8)
+    res8 = r8.run("让 P4 关闭音乐", None, ".")
+    check("带问句的假完成仍如实报错",
+          len(seen8) == 3 and res8["is_error"] is True
+          and "没有执行任何设备操作" in res8["text"]
+          and "已关闭" not in res8["text"], res8["text"][:80])
 
 
 def test_clean_answer():
@@ -463,6 +696,7 @@ def main():
     test_success_and_usage_footer()
     test_tool_roundtrip()
     test_no_think_and_truncation_retry()
+    test_device_skip_guard()
     test_clean_answer()
     test_stop_receipt_wording()
     test_model_command_text()

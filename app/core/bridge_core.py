@@ -2063,8 +2063,17 @@ class CoreMixin:
 
 
     def _model_command(self, arg, userid):
-        # `/model` 改的是 Claude Code 的模型真源；换 harness 后不能假装还能切。
+        # 比特 Agent（本地/云端 AI）：`/model` 是 Agent 层原生能力（模型档案），
+        # 控制面这里只做转发 —— 同一套命令处理函数将来也给轻量 CLI 用。
         runner = getattr(self, "runner", None)
+        mm = getattr(runner, "model_manager", None) if runner is not None else None
+        if mm is not None:
+            try:
+                return mm.command(arg, actor=userid)
+            except Exception as e:                 # noqa: BLE001
+                log.exception("[model] 模型档案 /model 处理失败")
+                return f"⚠️ 处理 `/model` 时出错：{type(e).__name__}: {e}"
+        # `/model` 改的是 Claude Code 的模型真源；换 harness 后不能假装还能切。
         if runner is not None and getattr(runner, "name", "claude") != "claude":
             hint = getattr(runner, "model_hint", "") or (
                 "OpenCode 的模型请改它的配置，或设 `CC_OPENCODE_MODEL` 后重启桥。"
@@ -2160,6 +2169,40 @@ class CoreMixin:
             lines.append("")
             lines.append(f"`/model reset` 回到 `.env` 的默认值 `{snap['seed']}`。")
         return "\n".join(lines)
+
+
+    # -- /persona：比特 Agent 人格层（Agent 层单真源 data/persona.json）--
+
+    def _persona_command(self, arg, userid):
+        """`/persona` 是 Agent 层原生能力（与 `/model` 同理，控制面只转发）。"""
+        runner = getattr(self, "runner", None)
+        pm = getattr(runner, "persona_manager", None) if runner is not None else None
+        if pm is None:
+            return ("当前 harness 没有启用比特 Agent 人格层"
+                    "（仅 ollama / openai harness 支持；Claude / OpenCode 的人格由它们"
+                    "自己的配置决定）。")
+        try:
+            return pm.command(arg, actor=userid)
+        except Exception as e:                     # noqa: BLE001
+            log.exception("[persona] /persona 处理失败")
+            return f"⚠️ 处理 `/persona` 时出错：{type(e).__name__}: {e}"
+
+
+    # -- /memory：比特 Agent 长期记忆层（Agent 层单真源 data/memory.json）--
+
+    def _memory_command(self, arg, userid):
+        """`/memory` 是 Agent 层原生能力（与 `/persona` 同理，控制面只转发）。"""
+        runner = getattr(self, "runner", None)
+        mm = getattr(runner, "memory_manager", None) if runner is not None else None
+        if mm is None:
+            return ("当前 harness 没有启用比特 Agent 长期记忆层"
+                    "（仅 ollama / openai harness 支持；Claude / OpenCode 的长期记忆由"
+                    "它们自己的配置决定）。")
+        try:
+            return mm.command(arg, actor=userid)
+        except Exception as e:                     # noqa: BLE001
+            log.exception("[memory] /memory 处理失败")
+            return f"⚠️ 处理 `/memory` 时出错：{type(e).__name__}: {e}"
 
 
     # -- /platform：平台的唯一真源是 data/platform.json（切换要重启进程）--
@@ -3857,6 +3900,20 @@ class CoreMixin:
                 or lowered.startswith("/model\t")):
             self._model_async(text.strip()[len("/model"):].strip(),
                               chatid, chat_type, userid, response_url)
+            return
+        # `/persona`：比特 Agent 人格层（Agent 层原生能力，控制面只转发）。
+        if (lowered == "/persona" or lowered.startswith("/persona ")
+                or lowered.startswith("/persona\t")):
+            self.plat_reply(response_url,
+                            self._persona_command(
+                                text.strip()[len("/persona"):].strip(), userid))
+            return
+        # `/memory`：比特 Agent 长期记忆层（Agent 层原生能力，控制面只转发）。
+        if (lowered == "/memory" or lowered.startswith("/memory ")
+                or lowered.startswith("/memory\t")):
+            self.plat_reply(response_url,
+                            self._memory_command(
+                                text.strip()[len("/memory"):].strip(), userid))
             return
         # `/platform` 同理：带参数，只能前缀匹配。**它不是给模型的指令** ——
         # 在这里拦下、由桥自己执行（`/platform` 不进队列、不进会话上下文）。

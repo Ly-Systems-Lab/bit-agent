@@ -4,11 +4,14 @@ Copyright 2026 Ly-Systems-Lab
 Based on Agent-Ops-Nexus (formerly Agent-Ops-WeCom-Bridge) v2.2.0 by Ly-Systems-Lab
 — https://github.com/Ly-Systems-Lab/Agent-Ops-Nexus
 
-This repository adds the Raspberry Pi local-AI edge executor on top of that snapshot:
-  - app/core/harness_ollama.py  (Ollama native /api/chat + MQTT p4_control tool)
-  - app/bridge.py, app/core/bridge_core.py, app/core/harness_opencode.py (Ollama wiring)
+This repository adds the bit edge Agent on top of that snapshot:
+  - app/core/harness_edge.py, harness_ollama.py, harness_openai.py (local Ollama + OpenAI-compatible edge Agent)
+  - app/core/context_budget.py, agent_models.py, agent_persona.py, agent_memory.py, web_search.py, agent_runner.py, edge_app.py
+  - app/cli.py (lightweight terminal CLI)
+  - device_control over MQTT for arbitrary programmable devices (P4 / Manbo car / balance car as reference implementations; TLS mutual auth)
+  - app/bridge.py, app/core/bridge_core.py, app/core/harness_opencode.py (edge wiring)
   - deploy/install-ollama-service.sh, ENV_SKELETON.txt
-  - tools/test_ollama_harness.py
+  - tools/test_*.py (offline test suites)
 
 This project is independently created and maintained by Ly-Systems-Lab.
 

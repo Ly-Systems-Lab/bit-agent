@@ -677,11 +677,11 @@ def main():
         if harness not in ("", "claude"):
             # `inject` 只喂给 `Runner`（Claude）；OpenCode 的拦截点是
             # `permission.asked`（规则里 shell / write / edit 都是 ask），不经过 shim。
-            # Ollama 的工具集固定（仅 p4_control），根本没有 shell/文件工具。
+            # Ollama 的工具集固定（device_control + remember + web_search/web_fetch），没有 shell/文件工具。
             # 这里**不造** shim：造了也没人继承，日志却说"闸门已挂上" = 假安全感。
-            if harness == "ollama":
-                log.info("[gate] CC_HARNESS=ollama：本地 AI 工具集固定（仅设备控制），"
-                         "不挂 shim、无审批闸门")
+            if harness in ("ollama", "openai"):
+                log.info("[gate] CC_HARNESS=%s：比特 Agent 工具集固定（仅设备控制/长期记忆/联网搜索），"
+                         "不挂 shim、无审批闸门", harness)
             else:
                 log.info("[gate] CC_HARNESS=%s：执行面拦截走 permission 规则，不挂 shim",
                          harness)
@@ -731,10 +731,10 @@ def main():
     # 模型的**唯一真源**：`data/model.json`。`.env` 的 `CC_MODEL` 只当"种子/兜底"
     # —— 文件不存在时用它的值初始化，文件坏了时退到它（两个文件不会一起坏）。
     # `model_fn` 让 Runner **每条消息**现读一次，这就是热切换的全部机制。
-    if harness == "ollama":
-        # 本地 AI 的模型由 `CC_OLLAMA_*` 决定（没有 `/model` 热切换，也没有
-        # model_profiles 端点目录）。不建这两个对象 —— 它们启动时会打与本地 AI
-        # 无关的 "model.json 不存在 / CC_MODEL" ERROR 噪声。
+    if harness in ("ollama", "openai"):
+        # 比特 Agent 的模型由自己的模型档案（`data/agent_models.json`）决定；
+        # 控制面的 ModelStore / ModelProfiles（Claude/OpenCode 用）不建 ——
+        # 它们启动时会打与本地/云端 AI 无关的 "model.json 不存在 / CC_MODEL" ERROR 噪声。
         model_store = None
         model_profiles = None
     else:
@@ -788,20 +788,37 @@ def main():
             sources=cfg("CC_SETTING_SOURCES", "project,local"),
             cwd=cc_cwd,
         )
-    elif harness == "ollama":
-        from core.harness_ollama import OllamaRunner
-        runner = OllamaRunner(
-            model=cfg("CC_OLLAMA_MODEL", "qwen3:4b"),
-            base_url=cfg("CC_OLLAMA_BASE_URL", "http://127.0.0.1:11434"),
-            mqtt_host=cfg("CC_MQTT_HOST", "127.0.0.1"),
-            mqtt_port=cfg_int("CC_MQTT_PORT", 1883),
-            num_ctx=cfg_int("CC_OLLAMA_NUM_CTX", 8192),
-            num_predict=cfg_int("CC_OLLAMA_NUM_PREDICT", 512),
-            timeout=cfg_int("CC_TIMEOUT_SEC", 600),
-            mqtt_ack_timeout=cfg_int("CC_MQTT_ACK_TIMEOUT", 30),
-        )
+    elif harness in ("ollama", "openai"):
+        # 比特 Agent：本地（ollama）为主、云端（openai 兼容）为副；模型档案是单真源
+        # （`data/agent_models.json`，缺省由 .env 的 CC_OLLAMA_* / CC_CLOUD_* 生成）。
+        # 档案可以在运行时用 `/model` 切换（下一条消息起生效，同一会话继续）。
+        # 与轻量 CLI（app/cli.py）共用同一套装配 —— 见 core/edge_app.py。
+        from core.edge_app import build_edge_agent
+        edge = build_edge_agent(cfg, cfg_int, cfg_bool, env=ENV, root=ROOT)
+        model_manager = edge.model_manager
+        persona_manager = edge.persona_manager
+        memory_manager = edge.memory_manager
+        web_service = edge.web_service
+        runner = edge.runner
+        _cur = model_manager.current()
+        log.info("[model] 比特 Agent 当前档案=%s（%s · %s · 窗口 %s）",
+                 _cur.id, _cur.harness, _cur.model or "(未配置)", _cur.num_ctx)
+        log.info("[persona] 当前人格=%s（%s）",
+                 persona_manager.current_id(), persona_manager.current_label())
+        log.info("[memory] 当前长期记忆=%d 条（%s）",
+                 memory_manager.count(), memory_manager.path or "(内存)")
+        if web_service is not None:
+            log.info("[web] 联网搜索已启用：provider=%s（超时 %ss，top %d，缓存 %ss）",
+                     web_service.provider_name, web_service.timeout,
+                     web_service.default_count, web_service.cache_ttl)
+        else:
+            log.info("[web] 联网搜索未配置（CC_SEARCH_PROVIDER 为空或 CC_WEB_SEARCH=0）")
+        if not _cur.model:
+            log.warning("[model] 当前模型档案 %r 还没配置模型名 —— "
+                        "可发 `/model` 查看/切换，或补 `.env` 后重启", _cur.id)
     else:
-        log.error("[main] 未知 CC_HARNESS=%r（可用：claude / opencode / ollama）", harness)
+        log.error("[main] 未知 CC_HARNESS=%r"
+                  "（可用：claude / opencode / ollama / openai）", harness)
         return 2
     # 单实例保护：自启 + 手动启动/测试同时跑 = 双份回复、双份执行。
     # ⚠️ 互斥量**按平台分开**：两个平台是不同的机器人、不同的长连接，
@@ -864,11 +881,11 @@ def main():
             # 这里不跑 hook 自检；能否真正弹卡由适配器的会话权限规则保证。
             log.info("[approval] OpenCode harness：审批走 permission 事件，"
                      "跳过 Claude hook 自检")
-        elif getattr(runner, "name", "claude") == "ollama":
-            # 本地 AI 的工具集固定（只有 p4_control），没有审批闸门。不拒启 ——
-            # 但必须说清楚：设了 CC_APPROVAL=1 也**不会弹任何卡**。
-            log.warning("[approval] 本地 AI (Ollama) harness 没有审批闸门"
-                        "（工具集固定，仅设备控制）⇒ CC_APPROVAL=1 不会弹卡；"
+        elif getattr(runner, "family", "") == "edge":
+            # 比特 Agent（本地/云端 AI）的工具集固定（device_control + remember + 联网搜索），没有审批闸门。
+            # 不拒启 —— 但必须说清楚：设了 CC_APPROVAL=1 也**不会弹任何卡**。
+            log.warning("[approval] 比特 Agent（本地/云端 AI）harness 没有审批闸门"
+                        "（工具集固定：仅设备控制/长期记忆/联网搜索）⇒ CC_APPROVAL=1 不会弹卡；"
                         "需要审批请换 claude / opencode harness")
         else:
             for label, d in cwd_checks:
