@@ -582,7 +582,7 @@ def test_edge_runner_keyboard_interrupt():
     # 工具执行中途中断：历史里悬空的 tool_calls 要被补齐回执
     class ToolInterruptRunner(EdgeRunner):
         def _build_messages(self, history, retry=False, summary="",
-                            device_retry=False):
+                            device_retry=False, remember_retry=False):
             return [{"role": "system", "content": "x"}] + list(history)
 
         def _chat(self, messages):

@@ -78,13 +78,13 @@ class OllamaRunner(EdgeRunner):
     # —— 消息格式 ——
 
     def _build_messages(self, history, retry=False, summary="",
-                        device_retry=False):
+                        device_retry=False, remember_retry=False):
         """组装发给 Ollama 的 messages（**副本**，不改历史）。
 
         · 最后一条 user 消息尾部附 Qwen3 软开关 `/no_think`（模型层非思考模式；
           `think:false` 之外多一道保险；只加在请求副本里，不进历史）。
         · `retry=True` 时在系统提示后追加一句收紧指令（截断重试那一轮）；
-          `device_retry=True` 时追加「上一轮没有调用 device_control」强制重试提示。
+          `device_retry=True` / `remember_retry=True` 时追加对应的强制重试提示。
         · `summary` 非空时把它附在 system prompt 尾部（滚动摘要）。
         · 长期记忆：按最后一条 user 消息做关键词 top-k 检索后附在 system prompt。
         """
@@ -92,7 +92,8 @@ class OllamaRunner(EdgeRunner):
         msgs = [{"role": "system",
                  "content": self._system_prompt_for(
                      retry, summary, memory=memory,
-                     device_retry=device_retry)}]
+                     device_retry=device_retry,
+                     remember_retry=remember_retry)}]
         for m in history:
             role = m.get("role")
             if role == "assistant":

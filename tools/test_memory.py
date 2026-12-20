@@ -35,7 +35,7 @@ from core.bridge_core import CoreMixin  # noqa: E402
 from core.context_budget import est_tokens, msg_tokens  # noqa: E402
 from core.harness_edge import (  # noqa: E402
     HARD_RULES, REMEMBER_TOOL, TOOLS, compose_system_prompt,
-    has_remember_intent)
+    has_remember_intent, remember_write_requested)
 from core.harness_ollama import OllamaRunner  # noqa: E402
 from core.harness_openai import OpenAiRunner  # noqa: E402
 
@@ -414,6 +414,95 @@ def test_remember_gate():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def test_remember_skip_guard():
+    print("\n== 明确要求记住但模型只口头回复 ⇒ 强制重试 / 如实报错 ==")
+    check("指令「记住…」判定为写入请求", remember_write_requested("记住我不吃香菜"))
+    check("指令「帮我记一下…」判定为写入请求",
+          remember_write_requested("帮我记一下我喜欢喝咖啡"))
+    check("问句「你还记得…吗」不算写入请求",
+          not remember_write_requested("你还记得我叫什么吗"))
+    check("问句「你记住我叫什么了吗？」不算写入请求",
+          not remember_write_requested("你记住我叫什么了吗？"))
+
+    tmp = tempfile.mkdtemp(prefix="memory-skip-")
+    try:
+        mm = MemoryManager(os.path.join(tmp, "memory.json"))
+
+        # 1) 第一次口头假回复 ⇒ 强制重试 ⇒ 第二次真的调 remember
+        seq = [
+            ({"role": "assistant", "content": "好的，我记住了：你不吃香菜。"},
+             "", False, False, {"prompt_eval_count": 80, "eval_count": 10}),
+            ({"role": "assistant", "content": "", "tool_calls": [
+                {"function": {"name": "remember",
+                              "arguments": {"text": "用户不吃香菜。"}}}]},
+             "", False, False, {"prompt_eval_count": 100, "eval_count": 12}),
+            ({"role": "assistant", "content": "记下了，你不吃香菜。"},
+             "", False, False, {"prompt_eval_count": 130, "eval_count": 8}),
+        ]
+        seen = []
+
+        def _chat(messages, tools=None):
+            seen.append(messages)
+            return seq.pop(0)
+
+        r = OllamaRunner(memory_fn=mm.recall_text,
+                         remember_fn=mm.add_from_tool,
+                         tools=TOOLS + [REMEMBER_TOOL])
+        r._chat = _chat
+        res = r.run("记住我不吃香菜", "sess-skip-1", ".")
+        check("口头假回复被识别并重试", len(seen) == 3, str(len(seen)))
+        check("重试系统提示含强制 remember 提示",
+              "强制重试" in seen[1][0]["content"]
+              and "remember" in seen[1][0]["content"],
+              seen[1][0]["content"][-160:])
+        check("重试后真的写入长期记忆",
+              mm.count() == 1 and "不吃香菜" in mm.entries()[0]["text"],
+              str(mm.entries()))
+        check("最终正常收尾", res["ok"] is True and res["tools"] == 1
+              and res["text"] == "记下了，你不吃香菜。", res["text"])
+        hist = r._shared["histories"].get(res["session_id"]) or []
+        check("口头假回复没进历史",
+              all("我记住了" not in (m.get("content") or "") for m in hist))
+
+        # 2) 连续口头假回复 ⇒ 如实报错，不假装记住
+        mm2 = MemoryManager(os.path.join(tmp, "memory2.json"))
+        seen2 = []
+        r2 = OllamaRunner(memory_fn=mm2.recall_text,
+                          remember_fn=mm2.add_from_tool,
+                          tools=TOOLS + [REMEMBER_TOOL])
+        r2._chat = lambda messages, tools=None: (
+            seen2.append(messages) or
+            ({"role": "assistant", "content": "好的，已记住。"},
+             "", False, False, {"prompt_eval_count": 60, "eval_count": 5}))
+        res2 = r2.run("记住我明天中午要去钓鱼", "sess-skip-2", ".")
+        check("连续口头假回复只试 1+2 次", len(seen2) == 3, str(len(seen2)))
+        check("连续假回复 ⇒ is_error 且不采信文字",
+              res2["is_error"] is True and "没有写入长期记忆" in res2["text"]
+              and "好的，已记住" not in res2["text"] and mm2.count() == 0,
+              res2["text"])
+
+        # 3) 普通回忆问句不触发 remember 强制重试
+        seen3 = []
+        r3 = OllamaRunner(memory_fn=lambda q: "")
+        r3._chat = lambda messages, tools=None: (
+            seen3.append(messages) or
+            ({"role": "assistant", "content": "你知道，你叫Momo。"},
+             "", False, False, {"prompt_eval_count": 60, "eval_count": 5}))
+        res3 = r3.run("你还记得我叫什么吗", "sess-skip-3", ".")
+        check("回忆问句不触发 remember 重试",
+              len(seen3) == 1 and res3["ok"] is True
+              and res3["text"] == "你知道，你叫Momo。", res3["text"])
+
+        # 4) 云端 harness 也支持 remember_retry 提示透传
+        m = OpenAiRunner(memory_fn=lambda q: "")._build_messages(
+            [{"role": "user", "content": "记住我不吃香菜"}],
+            remember_retry=True)
+        check("OpenAI _build_messages 透传 remember_retry",
+              "强制重试" in m[0]["content"] and "remember" in m[0]["content"])
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def test_command():
     print("\n== 原生 /memory 命令 ==")
     tmp = tempfile.mkdtemp(prefix="memory-cmd-")
@@ -704,6 +793,7 @@ def main():
     test_recall()
     test_small_store_fallback()
     test_remember_gate()
+    test_remember_skip_guard()
     test_command()
     test_runner_integration()
     test_bridge_forwarding()

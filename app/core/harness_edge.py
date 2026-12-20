@@ -60,7 +60,8 @@ HARD_RULES = (
     "如果用户只说「小车」「车」等无法分清是曼波小车还是平衡小车的模糊说法，"
     "不要调用工具，先用一句话反问用户是哪一台（模糊的先问，不要直接猜）。\n"
     "【记住】只在用户明确要求记住某件事时（如「记住…」「记一下…」）才调用 remember "
-    "工具记录一条事实；不要擅自记录寒暄、猜测或「未知/不知道/需要对方告知」这类"
+    "工具记录一条事实；用户明确要求记住时必须真的调用 remember 工具，不能只在口头"
+    "回复「记住了」；不要擅自记录寒暄、猜测或「未知/不知道/需要对方告知」这类"
     "不确定内容，也不要记录密码等敏感信息。\n"
     "【回忆】系统若提供了长期记忆且与用户当前问题相关（如用户问「我是谁」"
     "「我叫什么」「我早上喝什么」），必须直接依据长期记忆回答，把记忆内容当作已确认的"
@@ -225,6 +226,8 @@ _AMBIGUOUS_CAR_WORDS = ("小车", "车")
 # 还没调用过任何工具、模型却直接给了最终文字。命中后带【强制重试】提示重试，
 # 最多重试 DEVICE_SKIP_MAX_RETRIES 次；仍不调工具就如实报错，绝不接受假完成。
 DEVICE_SKIP_MAX_RETRIES = 2
+# 同样防止 remember 被口头应付：用户明确说「记住…」但模型没调 remember 工具。
+REMEMBER_SKIP_MAX_RETRIES = 2
 _DEVICE_EXPLICIT_ALIASES = tuple(dict.fromkeys(
     a for aliases in DEVICE_ALIASES.values() for a in aliases))
 _DEVICE_ACTION_CUES = (
@@ -367,6 +370,24 @@ def has_remember_intent(text):
     t = (text or "").lower()
     return any(cue in t for cue in _REMEMBER_INTENT_CUES)
 
+
+_REMEMBER_QUESTION_CUES = (
+    "还记得", "记住了吗", "记住了没", "记住没", "记住没有", "记住过",
+    "是否记住", "有没有记住", "记住什么", "记住哪些",
+)
+
+
+def remember_write_requested(text):
+    """是否是要求模型「现在写入一条记忆」的指令（用于防口头假回复）。"""
+    t = (text or "").strip().lower()
+    if not has_remember_intent(t):
+        return False
+    if any(q in t for q in _REMEMBER_QUESTION_CUES):
+        return False
+    if t.endswith(("？", "?")):
+        return False
+    return True
+
 P4_CMD_TOPIC, P4_ACK_TOPIC = DEVICE_TOPICS["p4"]
 
 # 共享表最多保留多少个会话的历史（超出丢最久没用过的）。一次历史被
@@ -394,6 +415,12 @@ _DEVICE_RETRY_NOTE = (
     "不能口头声称已完成，也不得编造执行结果。现在必须二选一："
     "① 设备已明确：立即直接调用 device_control 工具（不要输出思考或解释文字）；"
     "② 用户只说「小车/车」分不清哪台：不要调用工具，只用一句话反问是曼波小车还是平衡小车。"
+)
+_REMEMBER_RETRY_NOTE = (
+    "\n【强制重试 · 上一轮没有执行】用户当前消息是在明确要求记住一件事，"
+    "但上一轮没有调用 remember 工具就直接文字回复了。"
+    "不能只口头声称已记住；现在必须立即直接调用 remember 工具，"
+    "把要记住的事实写进 text 字段（简洁一条，≤300 字），不要输出思考或解释文字。"
 )
 
 
@@ -578,7 +605,10 @@ class EdgeRunner:
             retry_attempt = False
             device_retry_attempt = False
             device_retries = 0
-            for _ in range(4 + DEVICE_SKIP_MAX_RETRIES):  # 工具链 + 截断/未调工具重试
+            remember_retry_attempt = False
+            remember_retries = 0
+            for _ in range(4 + DEVICE_SKIP_MAX_RETRIES
+                           + REMEMBER_SKIP_MAX_RETRIES):  # 工具链 + 截断/未调工具重试
                 if self._is_stopped():
                     stopped = True
                     break
@@ -590,9 +620,11 @@ class EdgeRunner:
                 messages = self._build_messages(
                     history, retry=retry_attempt,
                     summary=self._get_summary(sid),
-                    device_retry=device_retry_attempt)
+                    device_retry=device_retry_attempt,
+                    remember_retry=remember_retry_attempt)
                 retry_attempt = False
                 device_retry_attempt = False
+                remember_retry_attempt = False
                 msg, err, timed_out, stopped, usage = self._chat(messages)
                 if usage:
                     last_usage = usage
@@ -665,6 +697,30 @@ class EdgeRunner:
                             "[%s] 模型连续 %d 次未调用 device_control 却直接回复"
                             "⇒ 如实报错（未执行任何设备操作）",
                             self.name, DEVICE_SKIP_MAX_RETRIES + 1)
+                        break
+                    # 同样防「口头记住」：用户明确要求记住，模型却没调 remember。
+                    if (n_tools == 0
+                            and remember_write_requested(self._current_user_text)):
+                        if remember_retries < REMEMBER_SKIP_MAX_RETRIES:
+                            remember_retries += 1
+                            remember_retry_attempt = True
+                            log.warning(
+                                "[%s] 模型未调用 remember 却直接回复"
+                                "（明确记住请求）⇒ 强制重试 %d/%d：%s",
+                                self.name, remember_retries,
+                                REMEMBER_SKIP_MAX_RETRIES,
+                                _clean_answer(content)[:60].replace("\n", " "))
+                            continue
+                        is_error = True
+                        final_text = (
+                            f"（没有写入长期记忆：{self.trunc_label}连续 "
+                            f"{REMEMBER_SKIP_MAX_RETRIES + 1} 次没有调用 remember "
+                            "工具。为避免误报已记住，本次不采信文字回复；请重试，"
+                            "或发 `/memory add ...` 手动添加。）")
+                        log.warning(
+                            "[%s] 模型连续 %d 次未调用 remember 却直接回复"
+                            "⇒ 如实报错（未写入长期记忆）",
+                            self.name, REMEMBER_SKIP_MAX_RETRIES + 1)
                         break
                     final_text = _clean_answer(content) or "（模型没有返回内容）"
                     if final_text:
@@ -869,13 +925,15 @@ class EdgeRunner:
             return ""
 
     def _system_prompt_for(self, retry=False, summary="", memory="",
-                           device_retry=False):
+                           device_retry=False, remember_retry=False):
         p = compose_system_prompt(self.hard_rules, self._persona_text(),
                                   memory=memory, summary=summary)
         if retry:
             p += _RETRY_NOTE
         if device_retry:
             p += _DEVICE_RETRY_NOTE
+        if remember_retry:
+            p += _REMEMBER_RETRY_NOTE
         return p
 
     def _memory_user_note(self, memory):
@@ -886,7 +944,7 @@ class EdgeRunner:
         return _MEMORY_USER_NOTE + memory
 
     def _build_messages(self, history, retry=False, summary="",
-                        device_retry=False):
+                        device_retry=False, remember_retry=False):
         """把规范历史编成发出去的消息列表（**副本**，不改历史）。子类实现。"""
         raise NotImplementedError
 

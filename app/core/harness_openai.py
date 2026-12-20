@@ -165,13 +165,14 @@ class OpenAiRunner(EdgeRunner):
     # —— 消息格式 ——
 
     def _build_messages(self, history, retry=False, summary="",
-                        device_retry=False):
+                        device_retry=False, remember_retry=False):
         """把规范历史编成 OpenAI chat/completions 的 messages（副本）。"""
         memory = self._memory_text_for(history)
         msgs = [{"role": "system",
                  "content": self._system_prompt_for(
                      retry, summary, memory=memory,
-                     device_retry=device_retry)}]
+                     device_retry=device_retry,
+                     remember_retry=remember_retry)}]
         pending_ids = []
         seq = 0
         orphan = 0
