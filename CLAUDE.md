@@ -1,8 +1,9 @@
 # bit-agent · 工作区说明
 
-比特 Agent 是 AO 系统的边缘执行体：本地 Ollama 主线 + 云端 OpenAI 兼容副线，
-固定工具集（`device_control` / `remember` / 可选的 `web_search`、`web_fetch`），
+比特 Agent 是一个独立、本地优先的「聊天 + 工具调用」AI 伙伴（非工作向；工作开发交给 Claude Code + 云端 AI），
+本地 Ollama 主线 + 云端 OpenAI 兼容副线，固定工具集（`device_control` / `remember` / 可选的 `web_search`、`web_fetch`），
 同一套核心（`app/core/edge_app.py`）供终端 CLI 与聊天平台桥共用。
+它天然符合 AO 的接入条件，但**不是 AO 插件**：对外采用渐进式宣传 —— 首屏讲伙伴与情绪价值，AO 只放页尾「进阶」入口。
 
 ## 目录速览
 

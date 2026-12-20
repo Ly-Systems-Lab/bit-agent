@@ -1,12 +1,10 @@
 <p align="center">
-  <a href="https://ly-systems-lab.github.io/Agent-Ops-Architecture/">
-    <img src="assets/banner.png" alt="Bit Agent · 比特" width="100%">
-  </a>
+  <img src="assets/banner.png" alt="Bit Agent · 比特" width="100%">
 </p>
 
 <h1 align="center">bit-agent</h1>
 
-<p align="center"><b>比特 bit —— AO 系统的边缘执行体：本地优先、可切换云端模型的轻量 Agent</b></p>
+<p align="center"><b>比特 bit —— 本地优先的 AI 伙伴：会聊天、有记忆、有性格，也能帮你控制设备</b></p>
 
 <p align="center">
   <a href="LICENSE"><img alt="License: Apache-2.0" title="许可证：Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-2E7D32?style=flat-square"></a>
@@ -17,17 +15,17 @@
   <a href="requirements.txt"><img alt="Dependencies: 4" title="第三方依赖：4 个（其余为标准库）" src="https://img.shields.io/badge/dependencies-4-lightgrey?style=flat-square"></a>
 </p>
 
-🔗 **AO 系统** · [🔭 总蓝图 · Architecture](https://github.com/Ly-Systems-Lab/Agent-Ops-Architecture) · [🧠 控制面 · Nexus](https://github.com/Ly-Systems-Lab/Agent-Ops-Nexus) · [🔌 数据面 · Edge-Hub](https://github.com/Ly-Systems-Lab/Agent-Ops-Edge-Hub) · [🖥️ 端侧终端 · P4-Terminal](https://github.com/Ly-Systems-Lab/Agent-Ops-P4-Terminal)
+🔗 **仓库**：[GitHub](https://github.com/Ly-Systems-Lab/bit-agent) · [Gitee](https://gitee.com/LY115LY/bit-agent)
 
-> 本仓是 **边缘执行体 v2.0**：以 [Agent-Ops-Nexus](https://github.com/Ly-Systems-Lab/Agent-Ops-Nexus) **v2.2.0 控制面快照**为内核，
-> 在其上装配比特 Agent —— **本地 Ollama 主线 + 云端 OpenAI 兼容副线**、上下文预算器、人格层、长期记忆、可选的联网搜索，
-> 以及通过 **MQTT 控制任意可联网、可编程端侧设备**的能力。
+> bit-agent 是一个轻量、本地优先的**聊天 + 工具调用 Agent 伙伴**：
+> 它会记住你告诉过它的事，有自己的称呼与说话风格，能通过终端或你常用的聊天平台陪你聊天，
+> 也能帮你控制自己接入的端侧设备（内置参考模板：P4 平板 / 曼波小车 / 平衡小车）。
+>
+> 它是**非工作向**的日常伙伴 —— 写代码、跑工程任务交给 Claude Code 与云端 AI；比特负责陪伴、闲聊与顺手的工具调用。
 > 一个核心（`app/core/edge_app.py`），两个入口：**终端 CLI** 与 **聊天平台桥（企业微信 / 飞书 / Slack）**。
 >
 > **不绑定设备、不绑定模型**：内置的 P4 平板 / 曼波小车 / 平衡小车是我们日常真实在用的最小闭环验证与参考模板，协议本身接受任何按信封应答的可编程设备；
-> 模型只用 Ollama（本地）或 OpenAI 兼容接口（云端）—— 比 `qwen3.5:9b-32k` 更强的本地模型同样能跑、效果可能更好，向上兼容不设上限（我们在 RTX 4060 上实测 `qwen3.5:9b-32k` 速度与效果稳定）。
->
-> 仓库：[GitHub](https://github.com/Ly-Systems-Lab/bit-agent) · [Gitee](https://gitee.com/LY115LY/bit-agent)
+> 本地模型走 Ollama，云端走 OpenAI 兼容接口（可选）。参考配置 **`qwen3.5:9b-32k`（Q4_K_M 量化）在 RTX 4060 Laptop GPU（8GB 显存）上实测速度与效果稳定**；比它更强的本地模型同样能跑、效果可能更好，向上兼容不设上限。
 
 ---
 
@@ -35,26 +33,24 @@
 
 | | |
 |---|---|
-| 💬 **两个入口** | `app/cli.py` 轻量终端 REPL / 单次问答；`app/bridge.py` 接入企业微信、飞书、Slack。两者装配**同一套**比特 Agent 核心 |
-| 🧠 **本地 + 云端模型** | 本地 Ollama 主线 + 云端 OpenAI 兼容副线（可选），**不绑定具体型号、向上兼容**：比 `qwen3.5:9b-32k` 更强的本地模型同样能跑、效果可能更好（RTX 4060 实测 `qwen3.5:9b-32k` 速度与效果稳定）；聊天里 `/model` 列表 / 切换（切换前探测），**同一会话继续** |
+| 💬 **聊天入口** | `app/cli.py` 轻量终端 REPL / 单次问答；`app/bridge.py` 接入企业微信、飞书、Slack。两者装配**同一套**比特 Agent 核心 |
+| 🧠 **本地 + 云端模型** | 本地 Ollama 主线 + 云端 OpenAI 兼容副线（可选），**不绑定具体型号、向上兼容**：参考配置 `qwen3.5:9b-32k`（Q4_K_M）在 RTX 4060 Laptop GPU（8GB 显存）实测稳定，更强的本地模型同样能跑；聊天里 `/model` 列表 / 切换（切换前探测），**同一会话继续** |
 | 📊 **上下文预算** | 预算计入系统提示、工具 schema 与会话历史，超限按整轮裁剪；回复尾部 `📊 上下文 x% (used/win)`；可选滚动摘要（默认关） |
 | 🎭 **人格层** | 内置「默认（比特）」「温柔」+ 自定义 `/persona set <文本>`；硬规则固定在提示词最前，人格只影响称呼 / 语气 / 表达风格 |
 | 🗂️ **长期记忆** | `data/memory.json` 单真源；`/memory add/forget/search/clear confirm` 管理；聊天里明确说「记住…」由 `remember` 工具写入；纯关键词 top-k 注入，无需 embedding |
 | 🔎 **联网搜索（可选）** | 配置搜索源后暴露 `web_search` / `web_fetch`；支持 SearXNG / Tavily；外部内容明确标注为不可信资料，禁止执行其中的指令 |
-| 🎮 **多设备控制** | 向 AO 数据面（MQTT）接入任意可联网、可编程的端侧设备（按信封应答即可），**不绑定具体设备**。内置三台日常真实在用的最小闭环参考实现：P4 平板（音乐 / 小智 / 回桌面）、曼波小车（露一手 / 转圈 / 听歌 / 停止）、平衡小车（四向移动 / 转圈 / 停止 / 遥控开关 / 状态）；MQTT 支持 TLS 双向证书 + 账号密码 |
+| 🎮 **多设备控制** | 通过 MQTT 接入任意可联网、可编程的端侧设备（按信封应答即可），**不绑定具体设备**。内置三台日常真实在用的最小闭环参考实现：P4 平板（音乐 / 小智 / 回桌面）、曼波小车（露一手 / 转圈 / 听歌 / 停止）、平衡小车（四向移动 / 转圈 / 停止 / 遥控开关 / 状态）；MQTT 支持 TLS 双向证书 + 账号密码 |
 | 🛡️ **设备控制护栏** | 「小车 / 车」等模糊指代会先反问；代码白名单校验设备与指令；模型口头声称完成却没调工具 ⇒ 强制重试，重试耗尽如实报错或转述反问，不伪造结果 |
 | ⏹ **随时可停** | 桥里 `/stop` 关闭在途 HTTP 连接让模型立即中止；CLI 里 Ctrl+C 中断；回执按实际结果措辞 |
 | 🪶 **轻量边界** | 工具集固定（设备控制 / 长期记忆 / 可选联网搜索），**没有 shell、文件读写、编码工具**；`paho-mqtt` 只在设备指令真正执行时 import |
 
-### 在 AO 系统里的位置
+### 它是什么，不是什么
 
-| 仓 | 角色 |
-|---|---|
-| [Agent-Ops-Architecture](https://github.com/Ly-Systems-Lab/Agent-Ops-Architecture) | 总蓝图（只有文档） |
-| [Agent-Ops-Nexus](https://github.com/Ly-Systems-Lab/Agent-Ops-Nexus) | 控制面 · 人 ⇄ Agent（本仓内核的上游） |
-| [Agent-Ops-Edge-Hub](https://github.com/Ly-Systems-Lab/Agent-Ops-Edge-Hub) | 数据面 · MQTT 边缘底座 |
-| **bit-agent（本仓）** | **边缘执行体 · 本地 / 云端模型聊天 + 设备调度** |
-| [Agent-Ops-P4-Terminal](https://github.com/Ly-Systems-Lab/Agent-Ops-P4-Terminal) | 端侧参考终端（被控设备之一） |
+- ✅ **本地优先的 AI 伙伴**：会聊天、有记忆、可调人格，模型与数据优先留在本机
+- ✅ **轻量工具调用 Agent**：固定的三个工具（设备控制 / 长期记忆 / 可选联网搜索），不碰 shell 与文件
+- ✅ **可扩展的设备控制**：任意可联网、可编程设备按 MQTT 信封接入；内置三台日常在用的参考实现
+- ✅ **部署可让 Agent 帮忙**：可以让 Claude Code / Codex / DSH 等编程 Agent 照着本 README 帮你检查环境、拉模型、填 `.env` 与启动服务；不想本地跑模型时，也可以只配云端 OpenAI 兼容 API（需支持 function calling）
+- ❌ **不是工作向编码 Agent**：需要改代码、跑工程任务时，交给 Claude Code + 云端 AI 更合适
 
 ```
 终端 CLI（app/cli.py）        企业微信 / 飞书 / Slack（app/bridge.py）
@@ -88,9 +84,10 @@ python -m venv .venv
 # .venv/bin/pip install -r requirements.txt       # Linux / 树莓派
 
 # 2) 拉本地模型（不绑定具体型号，按实际硬件与要用的模型填写）
-#    下面 qwen3:4b 是轻量示例；RTX 4060 实测 qwen3.5:9b-32k 稳定，更强的本地模型同样可替换
+#    参考配置：RTX 4060 Laptop GPU（8GB 显存）+ qwen3.5:9b-32k（Q4_K_M 量化）
+#    下面 qwen3:4b 是更轻量的示例；更强的本地模型同样可替换
 ollama pull qwen3:4b
-# 例：ollama pull qwen3.5:9b-32k
+# 参考：ollama pull qwen3.5:9b-32k
 
 # 3) 配置（模板已按比特 Agent 本地主线写好）
 cp ENV_SKELETON.txt .env
@@ -108,7 +105,7 @@ cp ENV_SKELETON.txt .env
 ```
 
 > `WECOM_ALLOWED_USERIDS` 留空 = **拒绝启动**（fail-closed）—— 只放行你指定的 userid；想对所有人开放需显式写 `WECOM_ALLOW_ANYONE=1`。
-> 多平台配置（飞书 / Slack 等）与完整配置项见 `.env.example` 与[上游控制面文档](https://github.com/Ly-Systems-Lab/Agent-Ops-Nexus)。
+> 多平台配置（飞书 / Slack 等）与完整配置项见 `.env.example`。
 
 <details>
 <summary><b>CLI 与聊天指令（两个入口共用同一套 Agent 层命令）</b></summary>
@@ -176,7 +173,7 @@ cp ENV_SKELETON.txt .env
 | `CC_MQTT_CA` / `CC_MQTT_CERT` / `CC_MQTT_KEY` | 空 | 启用 TLS 双向认证（TLS 1.2+，校验证书与主机名）；三份都要给，缺一报错；相对路径按仓库根解析 |
 | `CC_TIMEOUT_SEC` | `600` | 单轮请求总超时（秒） |
 
-> 模型选择**不绑定具体型号**：本地模型只需通过 Ollama 提供工具调用（tools）能力，云端模型需支持 function calling；比 `qwen3.5:9b-32k` 更强的本地模型同样能跑、效果还可能更好（取决于模型自身能力）。`qwen3.5:9b-32k` 是我们在 RTX 4060 上的实测稳定配置，不是上限。
+> 模型选择**不绑定具体型号**：本地模型只需通过 Ollama 提供工具调用（tools）能力，云端模型需支持 function calling；比 `qwen3.5:9b-32k` 更强的本地模型同样能跑、效果还可能更好（取决于模型自身能力）。参考配置 `qwen3.5:9b-32k`（Q4_K_M 量化）在 RTX 4060 Laptop GPU（8GB 显存）上的实测稳定，不是上限。
 > ⚠️ 云端模型意味着对话会发送给第三方服务：默认只用本地模型，云端需要显式配置。
 > ⚠️ 比特 Agent 没有审批闸门（工具集固定：设备控制 / 长期记忆 / 联网搜索）—— 设 `CC_APPROVAL=1` 不会弹卡。
 > ⚠️ `.env`、证书、私钥、`data/`、`logs/` 都不入库（见 `.gitignore`）。
@@ -187,7 +184,7 @@ cp ENV_SKELETON.txt .env
 
 ## 设备控制协议（MQTT）
 
-协议信封**不绑定设备实现**：只要设备能联网（接入 AO 数据面，即连上同一 MQTT broker）且可编程、按主题收发下面两种 JSON，就能接入并受控。
+协议信封**不绑定设备实现**：只要设备能联网（连上同一 MQTT broker）且可编程、按主题收发下面两种 JSON，就能接入并受控。
 内置的 **P4 平板 / 曼波小车 / 平衡小车** 是我们日常真实在用的三台设备，也是**最小闭环验证与参考模板** —— 它们不是支持范围，也不是绑定；设备名、指令集与语义都由接入方自己定义。
 
 - **命令下行**：`hub/command/<device>` —— `{"v":1,"id":"...","cmd":"...","arg":"...","direction":"..."}`（`arg` / `direction` 可选）
@@ -266,7 +263,7 @@ cp ENV_SKELETON.txt .env
 
 ## 设计边界与安全说明
 
-- ❌ **无 shell / 文件读写 / 编码工具**：属于控制面的 Claude Code / OpenCode harness，不放进比特 Agent 的工具集。
+- ❌ **无 shell / 文件读写 / 编码工具**：这些属于 Claude Code / OpenCode 等通用编码 harness，不放进比特 Agent 的工具集。
 - ❌ **无 HITL 审批循环**：工具集固定且代码强制白名单；`/task` 合同模式对 `ollama` / `openai` fail-closed 拒绝，合同任务请用 `claude` harness。
 - ❌ **默认不联网**：本地 Ollama 离线可跑；云端模型与联网搜索都是显式配置才启用。
 - **联网搜索安全**：搜索 / 抓取有硬超时、响应大小与 token 上限、重定向次数限制、内存缓存；`web_fetch` 只允许 http/https 并拒绝本机 / 内网 / 回环地址（可配置受信域名例外）；外部内容标记为不可信数据，不能据其调用设备控制或记忆工具。
@@ -286,7 +283,7 @@ cp ENV_SKELETON.txt .env
 .venv\Scripts\python -X utf8 tools\check_layers.py
 # Linux / 树莓派：.venv/bin/python -X utf8 tools/test_ollama_harness.py
 
-# 内核其余测试套件在 tools/test_*.py（源自控制面 v2.2.0 快照 + v2 各层新增套件）
+# 内核其余测试套件在 tools/test_*.py（源自 Agent-Ops-Nexus v2.2.0 快照 + v2 各层新增套件）
 ```
 
 v2 新增的测试覆盖：上下文预算与滚动摘要、模型档案与 `/model` 切换探测、OpenAI 兼容协议、人格层、长期记忆（召回 / 写入闸门 / 追问兜底）、联网搜索（SSRF / 缓存 / 不可信数据）、CLI 会话、三台参考设备的工具与护栏（模糊指代、口头完成重试、反问转述、P4 `arg=open` 纠正）、MQTT TLS 参数透传。
@@ -309,12 +306,12 @@ v2 新增的测试覆盖：上下文预算与滚动摘要、模型档案与 `/mo
 | [`app/core/web_search.py`](app/core/web_search.py) | 联网搜索层（SearXNG / Tavily / `web_search` / `web_fetch`） |
 | [`app/core/context_budget.py`](app/core/context_budget.py) | 上下文 token 估算与按整轮裁剪 |
 | [`app/core/agent_runner.py`](app/core/agent_runner.py) | 按模型档案路由本地 / 云端运行器（共享会话历史） |
-| [`app/core/bridge_core.py`](app/core/bridge_core.py) | 控制面内核（停止回执按 harness 措辞、`/model` / `/persona` / `/memory` 转发） |
+| [`app/core/bridge_core.py`](app/core/bridge_core.py) | 桥内核（停止回执按 harness 措辞、`/model` / `/persona` / `/memory` 转发） |
 | [`deploy/`](deploy/) | systemd 安装脚本（Linux / 树莓派） |
 | [`ENV_SKELETON.txt`](ENV_SKELETON.txt) | 比特 Agent `.env` 精简模板 |
-| [`.env.example`](.env.example) | 完整配置模板（含多平台 / 控制面选项） |
+| [`.env.example`](.env.example) | 完整配置模板（含多平台与进阶选项） |
 | [`tools/test_*.py`](tools/) | 离线测试套件 |
-| `app/platforms/` `interop/` `platforms/` | 控制面多平台适配（源自 Agent-Ops-Nexus v2.2.0 快照） |
+| `app/platforms/` `interop/` `platforms/` | 多平台适配（源自 Agent-Ops-Nexus v2.2.0 快照） |
 | `logs/` `data/` `.env` | 运行产物与凭证，**不入库** |
 
 ---
@@ -330,8 +327,6 @@ v2 新增的测试覆盖：上下文预算与滚动摘要、模型档案与 `/mo
 - 入口与部署改动：`app/bridge.py`、`app/core/bridge_core.py`、`app/core/harness_opencode.py`、`.env.example`、`requirements.txt`、`deploy/install-ollama-service.sh`、`ENV_SKELETON.txt`
 - 测试：`tools/test_*.py` 中比特 Agent 相关套件
 
-控制面的完整文档（接入教程、平台契约、联邦式中枢等）见上游仓库 [`Agent-Ops-Nexus`](https://github.com/Ly-Systems-Lab/Agent-Ops-Nexus)。
-
 **Apache License 2.0** —— 全文见 [`LICENSE`](LICENSE)，版权与来源声明见 [`NOTICE`](NOTICE)。© Ly-Systems-Lab
 
 ---
@@ -340,3 +335,14 @@ v2 新增的测试覆盖：上下文预算与滚动摘要、模型档案与 `/mo
 
 - **v1.0.0**：树莓派本地 AI 版 —— 聊天 + 设备控制（参考实现 `p4_control`，多轮记忆、`/new`、`/stop`、上下文余量回显、思考泄漏兜底）。
 - **v2.0.0**：本地 / 云端双模型档案（不绑定型号，向上兼容）与原生 `/model`、上下文预算器（可选滚动摘要）、人格层、长期记忆、可选联网搜索、轻量 CLI、多设备兼容的 MQTT `device_control`（P4 平板 / 曼波小车 / 平衡小车为日常在用的参考实现；含模糊设备反问、口头完成重试与 MQTT TLS）。
+
+---
+
+## 进阶 · 背后的 AO 架构
+
+比特本身就是一个可以独立运行的 AI 伙伴，不依赖 AO；它天然符合 AO 的接入条件（聊天平台入口、MQTT 设备通道等）。如果你正在搭建自己的多 Agent 系统，或想了解这套设计背后的更大图景，可以从这里开始：
+
+- 🔭 [总蓝图 · Agent-Ops-Architecture](https://github.com/Ly-Systems-Lab/Agent-Ops-Architecture)
+- 🧠 [控制面 · Agent-Ops-Nexus](https://github.com/Ly-Systems-Lab/Agent-Ops-Nexus)（本仓内核上游，含接入教程、平台契约、联邦式中枢等完整文档）
+- 🔌 [数据面 · Agent-Ops-Edge-Hub](https://github.com/Ly-Systems-Lab/Agent-Ops-Edge-Hub)
+- 🖥️ [端侧终端 · Agent-Ops-P4-Terminal](https://github.com/Ly-Systems-Lab/Agent-Ops-P4-Terminal)

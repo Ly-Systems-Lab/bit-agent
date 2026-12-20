@@ -23,7 +23,8 @@ WECOM_BOT_NAME=本地AI
 
 # ---------- 执行 agent：比特 Agent · 本地 Ollama（主线）----------
 CC_HARNESS=ollama
-# 模型不绑定具体型号：qwen3:4b 是轻量示例；RTX 4060 实测 qwen3.5:9b-32k 稳定，
+# 模型不绑定具体型号：qwen3:4b 是轻量示例；
+# 参考配置：qwen3.5:9b-32k（Q4_K_M 量化）+ RTX 4060 Laptop GPU（8GB 显存）
 # 更强的本地模型同样可替换、向上兼容（按实际硬件与已安装模型填写）
 CC_OLLAMA_MODEL=qwen3:4b
 CC_OLLAMA_BASE_URL=http://127.0.0.1:11434
