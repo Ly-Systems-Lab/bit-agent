@@ -68,6 +68,9 @@ def test_assembly_order():
     check("温柔与默认文案不同且含语气词要求",
           PRESETS["warm"]["prompt"] != PRESETS["default"]["prompt"]
           and "语气词" in PRESETS["warm"]["prompt"])
+    check("默认与温柔预设都明确写有 emoji/颜文字 风格要求（跨模型一致）",
+          "emoji" in PRESETS["default"]["prompt"]
+          and "emoji" in PRESETS["warm"]["prompt"])
     check("人格不能覆盖硬规则（硬规则里有不可覆盖声明 + 不伪造工具结果）",
           "不可被后续人格" in HARD_RULES and "不得伪造工具调用" in HARD_RULES)
 
