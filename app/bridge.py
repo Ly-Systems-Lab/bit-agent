@@ -213,6 +213,9 @@ class _BridgeCommon(CoreMixin):
         # 真进度：有气泡时由 ProgressPump 按"变化时推 + 这个间隔兜底"更新；
         # `progress_sec` 那个定时器只在**没有气泡**时兜底（见 `_do_job`）。
         self.progress_hb_sec = float(progress_hb_sec or 0)
+        # 上下文回显开关：内核统一管（不按 harness 分）。默认开；0 = 只关
+        # 回复尾部 footer，`/status` 的上下文行仍按真实数值显示（见 core/context_footer.py）。
+        self.show_usage = cfg_bool("CC_SHOW_USAGE", True)
         # 审批卡片：`approval_dir` 为 None = 关闭（默认）。开了之后每轮任务都把
         # 「决策目录 + 目标会话」注入 claude 的环境，PreToolUse hook 才肯干活。
         self.approval_dir = approval_dir or ""
@@ -260,10 +263,11 @@ class _BridgeCommon(CoreMixin):
         self._epoch_lock = threading.Lock()
         self._epoch = {}           # (chatid, userid) -> int
 
-        # 最近一次跑完的上下文占用（`📊 上下文 x% (m/n)` 那一行）。
+        # 最近一次跑完的上下文占用。新 harness 存结构化 `{"used","size"}`；
+        # 旧 harness 只给 `usage_footer` 字符串时退回存字符串（兼容）。
         # 只放内存：/status 的卡片要显示它，但落库要改表结构，暂时不值得。
         # 重启后为空 ⇒ 卡片上就显示"—"，不编造。
-        self._last_usage = {}      # (chatid, userid) -> "📊 上下文 …"
+        self._last_usage = {}      # (chatid, userid) -> {"used","size"} | str
 
         self._threads = {}          # name -> Thread，看门狗据此判断谁死了
 
@@ -766,7 +770,8 @@ def main():
             allowed=cfg("CC_ALLOWED_TOOLS"),
             disallowed=cfg("CC_DISALLOWED_TOOLS", DEFAULT_DISALLOWED),
             inject_env=inject,
-            show_usage=cfg_bool("CC_SHOW_USAGE", True),
+            # 兼容旧签名；实际开关由内核 `_init_common` 的 self.show_usage 统一管。
+            show_usage=True,
             profiles=model_profiles,
         )
     elif harness == "opencode":

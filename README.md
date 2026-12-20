@@ -166,6 +166,7 @@ cp ENV_SKELETON.txt .env
 | `CC_CLOUD_API_KEY_ENV` | `CC_CLOUD_API_KEY` | 密钥所在环境变量名；API Key 不写进 `data/agent_models.json` |
 | `CC_AGENT_MODELS_FILE` | `data/agent_models.json` | 模型档案单真源；首次启动由上述项生成种子，之后以该文件为准 |
 | `CC_CONTEXT_SUMMARY` | `0` | 开启滚动摘要（窗口满时先把旧轮压成摘要）；每次压缩会多发一次无工具请求 |
+| `CC_SHOW_USAGE` | `1` | 回复尾部附上下文占用（`📊 上下文 x% (used/win)`）；`0` 只关尾部回显，`/status` 仍显示最近一次真实数值 |
 
 **人格 / 记忆 / 搜索**
 

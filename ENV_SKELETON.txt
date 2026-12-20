@@ -92,6 +92,7 @@ CC_CWD=C:\work\agent-workspace
 CC_TIMEOUT_SEC=600
 CC_MAX_CONCURRENT=2
 CC_APPROVAL=0
+# 回复尾部附上下文占用（1/0，默认 1；对所有 harness 生效，0 只关尾部，/status 仍显示）
 CC_SHOW_USAGE=1
 CC_PROGRESS_SEC=90
 CC_PROGRESS_HEARTBEAT_SEC=60

@@ -318,8 +318,11 @@ def test_runner_stream():
           prog == ["读 p/a.py", "运行 列目录"], repr(prog))
     check("增量读：工具计数与事件数都对", res["tools"] == 2 and res["events"] == 4,
           f"tools={res['tools']} events={res['events']}")
-    check("增量读：usage footer 照旧（modelUsage 字段不变）",
-          "上下文" in res["usage_footer"], res["usage_footer"].strip()[:30])
+    from core import context_footer
+    f, _ = context_footer.resolve_footer(res, show=True)
+    check("增量读：只交 context_usage（内核渲染上下文）",
+          res.get("context_usage") == {"used": 35, "size": 1000}
+          and "上下文" in f, repr((res.get("context_usage"), f.strip()[:30])))
     check("增量读：session_id 取 result 的", res["session_id"] == "S1", repr(res["session_id"]))
     check("增量读：正常路径不落盘原始流", res["raw_path"] is None and not res["stream_failed"])
 
@@ -880,7 +883,10 @@ def test_runner():
     res = r.run("记住这个数字：42。只回复 好。", None, work)
     check("首轮成功", res["ok"], f"rc={res['rc']} {res['duration']}s")
     check("拿到 session_id", bool(res["session_id"]))
-    check("有 usage footer", bool(res["usage_footer"]), res["usage_footer"].strip()[:40])
+    from core import context_footer
+    f, _ = context_footer.resolve_footer(res, show=True)
+    check("有 context_usage（内核可渲染 footer）",
+          bool(res.get("context_usage")) and bool(f), f.strip()[:40])
 
     res2 = r.run("我刚才让你记住的数字是多少？只回复数字。", res["session_id"], work)
     check("续会话成功", res2["ok"])

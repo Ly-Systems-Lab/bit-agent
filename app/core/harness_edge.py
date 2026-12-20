@@ -23,7 +23,8 @@
   · 没有 HITL 审批循环 ⇒ `caps()` 里 `approval_gate=False`（合同模式 fail-closed）；
   · 每次请求在辅助线程里跑，主线程每 0.2s 看一次停止位 / 总时限：
     `/stop` 会**关掉在途连接**，不是只置个位等它跑完；
-  · 回复尾部带 `📊 上下文 x% (used/win)`；取不到 usage 就不显示，不编数。
+  · 只上报结构化 `context_usage={used,size}`；是否显示 / 文案模板由 `core/context_footer.py`
+    统一管（`CC_SHOW_USAGE`）；取不到 usage 就不上报，不编数。
 """
 
 import collections
@@ -37,6 +38,7 @@ import time
 import uuid
 
 from common import log
+from core import context_footer
 from core.agent_persona import DEFAULT_PERSONA_PROMPT
 from core.context_budget import (
     compute_budget, est_tokens, msg_tokens, tool_schema_tokens, truncate_tokens,
@@ -743,14 +745,16 @@ class EdgeRunner:
                 self._repair_pending_tool_calls(history)
 
         self._trim_history(history, sid=sid, allow_summary=False)
-        footer = (self._usage_footer(last_usage)
-                  if (last_usage and not is_error and not timed_out and not stopped)
-                  else "")
+        # 只上报真实数值；是否显示 / 文案模板与 CC_SHOW_USAGE 开关由内核统一管。
+        context_usage = (self._context_usage(last_usage)
+                         if (last_usage and not is_error and not timed_out
+                             and not stopped)
+                         else None)
         return self._result(
             ok=(bool(final_text) and not is_error and not timed_out and not stopped),
             text=final_text, session_id=sid, t0=t0, tools=n_tools,
             events=n_events, stopped=stopped, timed_out=timed_out, is_error=is_error,
-            usage_footer=footer)
+            context_usage=context_usage)
 
     @staticmethod
     def _repair_pending_tool_calls(history):
@@ -1021,23 +1025,21 @@ class EdgeRunner:
             return "", "empty"
         return text, "ok"
 
-    def _usage_footer(self, usage):
-        """`📊 上下文 x% (used/win)` —— 各路径同格式，`/status` 卡片也读它。
+    def _context_usage(self, usage):
+        """本轮真实上下文占用 `{"used", "size"}`（拿不到就 None，不编数）。
 
-        used = 本轮最后一次请求返回的输入 + 输出 token（拿不到就不显示，不编数）。
-        分母 = 当前模型的上下文窗口 `num_ctx`。
+        used = 本轮最后一次请求返回的输入 + 输出 token；
+        分母 = 当前模型的上下文窗口 `num_ctx`。模板渲染与开关由内核统一管。
         """
         used = (int(usage.get("prompt_eval_count") or 0)
                 + int(usage.get("eval_count") or 0))
         win = int(self.num_ctx or 0)
-        if used <= 0 or win <= 0:
-            return ""
-        pct = used * 100.0 / win
+        return context_footer.normalize_usage({"used": used, "size": win})
 
-        def k(n):
-            return f"{n / 1_000_000:.1f}M" if n >= 1_000_000 else f"{n / 1000:.1f}k"
-
-        return f"\n\n> 📊 上下文 {pct:.1f}% ({k(used)}/{k(win)})"
+    # 兼容旧名字：只返回默认模板渲染结果；新代码应上报 `context_usage`。
+    def _usage_footer(self, usage):
+        u = self._context_usage(usage)
+        return context_footer.render_footer(u["used"], u["size"]) if u else ""
 
     # —— 内部实现 ——
 
@@ -1349,7 +1351,7 @@ class EdgeRunner:
 
     def _result(self, ok, text, session_id, t0, tools, events,
                 stopped=False, timed_out=False, is_error=False,
-                usage_footer=""):
+                context_usage=None):
         return {
             "ok": ok,
             "text": text,
@@ -1358,7 +1360,8 @@ class EdgeRunner:
             "is_error": is_error,
             "subtype": "success" if ok else "error",
             "denials": [],
-            "usage_footer": usage_footer,
+            "context_usage": context_usage,
+            "usage_footer": "",
             "timed_out": timed_out,
             "stopped": stopped,
             "rc": 0,

@@ -35,6 +35,7 @@ import sys
 import uuid
 
 from common import ENV, ROOT, cfg, cfg_bool, cfg_int, read_version
+from core import context_footer
 from core.edge_app import build_edge_agent
 
 PROMPT_TEXT = "比特> "
@@ -107,7 +108,7 @@ class CliSession:
     """一次 CLI 进程的交互状态：一个内存会话 id + 对同一套 manager 的命令转发。"""
 
     def __init__(self, edge, session_id=None, out=None, err=None,
-                 actor="cli", cwd=None):
+                 actor="cli", cwd=None, show_usage=True):
         self.edge = edge
         self.runner = edge.runner
         self.session_id = session_id or _new_session_id()
@@ -115,6 +116,10 @@ class CliSession:
         self.err = err if err is not None else sys.stderr
         self.actor = actor
         self.cwd = cwd or os.getcwd()
+        # 上下文回显：内核统一开关（CC_SHOW_USAGE）；0 只关回复尾部，
+        # /status 的上下文行仍显示最近一次真实数值。
+        self.show_usage = bool(show_usage)
+        self._last_usage = None
 
     # —— 输出辅助 ——
 
@@ -128,6 +133,8 @@ class CliSession:
                           + (" · 滚动摘要开" if p.summary else ""))
         except Exception as ex:                    # noqa: BLE001
             model_line = f"模型：（读取失败：{type(ex).__name__}: {ex}）"
+        usage_text = context_footer.usage_summary(self._last_usage)
+        usage_line = f"上下文：{usage_text or '—（本轮还没跑）'}"
         try:
             pm = e.persona_manager
             persona_line = f"人格：{pm.current_id()}（{pm.current_label()}）"
@@ -160,7 +167,7 @@ class CliSession:
                     f"{getattr(r, 'mqtt_port', '?')}（{sec}，"
                     f"ack 超时 {getattr(r, 'mqtt_ack_timeout', '?')}s）")
         return "\n".join([
-            model_line, persona_line, memory_line, web_line, bus_line,
+            model_line, usage_line, persona_line, memory_line, web_line, bus_line,
             "工具：" + " / ".join(tools),
             f"会话：{self.session_id}",
         ])
@@ -210,7 +217,9 @@ class CliSession:
         if res.get("stopped"):
             return "⏹ 已中断在途请求。", (0 if res.get("ok") else 1)
         text = (res.get("text") or "").strip()
-        footer = res.get("usage_footer") or ""
+        footer, status = context_footer.resolve_footer(res, show=self.show_usage)
+        if status:
+            self._last_usage = status
         if text and footer:
             out = text + footer
         elif text:
@@ -365,7 +374,7 @@ def main(argv=None):
     except Exception as e:                         # noqa: BLE001
         print(f"❌ 启动失败：{type(e).__name__}: {e}", file=sys.stderr)
         return 2
-    session = CliSession(edge)
+    session = CliSession(edge, show_usage=cfg_bool("CC_SHOW_USAGE", True))
     if args.prompt is not None:
         return run_single(session, args.prompt)
     return run_repl(session)

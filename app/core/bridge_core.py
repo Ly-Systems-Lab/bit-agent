@@ -18,8 +18,8 @@ from datetime import datetime
 
 from common import (APPROVAL_POLL_SEC, PROGRESS_HEARTBEAT_SEC, cfg, cfg_int,
                     knob, log)
-from core import (audit, audit_llm, children as children_mod, criteria,
-                  modes, scope_token, task_flow)
+from core import (audit, audit_llm, children as children_mod, context_footer,
+                  criteria, modes, scope_token, task_flow)
 from core.ledger import (LIGHT_TEXT_CLIP, Ledger, LedgerError, iso,
                          new_task_id)
 from core.model_store import valid_model_name
@@ -2569,6 +2569,18 @@ class CoreMixin:
 
     # -- /status 卡片 --
 
+    def _usage_footer(self, res, chatid=None, userid=None):
+        """通用上下文回显：开关与默认渲染统一在这里（见 core/context_footer.py）。
+
+        - `CC_SHOW_USAGE=0`：不追加回复尾部 footer，但仍把真实数值存进
+          `_last_usage`，这样 `/status` 的「上下文」行照常显示（只关尾部回显）。
+        - harness 只交 `context_usage={used,size}`；自定义文案可放在 `usage_footer`。
+        """
+        footer, status = context_footer.resolve_footer(
+            res, show=bool(getattr(self, "show_usage", True)))
+        if chatid is not None and userid is not None and status:
+            self._last_usage[(chatid, userid)] = status
+        return footer
 
     def _status_pairs(self, chatid, chat_type, userid):
         """状态键值对。文本版和卡片版都用它，保证两处**永远一致**。
@@ -2581,7 +2593,7 @@ class CoreMixin:
         with self._job_lock:
             cur = dict(self._current.get((chatid, chat_type)) or {}) or None
             others = len(self._current)
-        usage = (self._last_usage.get((chatid, userid)) or "").replace("📊 ", "").strip()
+        usage = context_footer.usage_summary(self._last_usage.get((chatid, userid)))
         # 模型走真源（可能已经被 `/model` 改过）。取不到就如实写"由 Runner 决定"，
         # 不编造 —— 这张卡上的每一项都必须是"现在真的这样"。
         try:
@@ -3772,9 +3784,9 @@ class CoreMixin:
         if res["denials"]:
             names = ", ".join(sorted({d.get("tool_name", "?") for d in res["denials"]}))
             msg += f"\n\n> ⚠️ 本次被权限拦截：{names}"
-        if res.get("usage_footer"):
-            self._last_usage[(chatid, job["userid"])] = res["usage_footer"]
-            msg += res["usage_footer"]
+        uf = self._usage_footer(res, chatid, job["userid"])
+        if uf:
+            msg += uf
         msg = note + msg
 
         self._finish(st, chatid, chat_type, msg, since=job.get("_side0"))
@@ -3815,8 +3827,9 @@ class CoreMixin:
             names = ", ".join(sorted({d.get("tool_name", "?")
                                       for d in res["denials"]}))
             msg += f"\n\n> ⚠️ 执行端权限拦截：{names}"
-        if res.get("usage_footer"):
-            msg += res["usage_footer"]
+        uf = self._usage_footer(res)
+        if uf:
+            msg += uf
         self._remote_result(job, note + msg,
                             is_error=bool(res["is_error"] or res.get("fatal")),
                             stopped=bool(res["stopped"]))

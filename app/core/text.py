@@ -67,73 +67,16 @@ def chunk_md(text, limit_bytes=18000, reserve=24):
     return chunks or [""]
 
 
-def _model_entry(mu, name):
-    """在 `modelUsage` 里找 `name` 那一项。找不到返回 None。
-
-    三种匹配"越具体越优先"：精确 → 忽略大小写 → 前缀（取**最长**的那个）。
-    取最长是有原因的：换过模型的会话里 `mu` 会同时有
-    `...-1017`（窗口 200k）和 `...-1017[1m]`（窗口 1M）两项，
-    短名字会**同时匹配**两个 —— 取先命中的那个就必然看运气。
-    """
-    if not name:
-        return None
-    if name in mu:
-        return mu[name]
-    low = name.lower()
-    for k, v in mu.items():
-        if k.lower() == low:
-            return v
-    cands = [(k, v) for k, v in mu.items()
-             if k.startswith(name) or name.startswith(k)]
-    if not cands:
-        return None
-    cands.sort(key=lambda kv: len(kv[0]), reverse=True)
-    return cands[0][1]
-
-
-def usage_footer(data, last_usage=None, last_model=None, want_model=None):
-    """上下文占用。
-
-    ⚠️ **分子必须取"本轮最后一次 assistant 调用"的 usage，不能取 modelUsage 的
-    累计值。** `modelUsage` 是一次 `claude -p` 里**所有 API 调用**的合计 ——
-    只要这轮用过工具，同一段上下文就会被反复重发，累计值随调用次数线性膨胀。
-    实测一个 4~5 次调用的普通任务：`modelUsage` 合计 93.7k，而最后一次调用的
-    prompt 只有 45k（窗口 1M）⇒ 用累计值会报 9.4%，真实占用只有 4.5%。
-    工具调用再多几轮，累计值就会超过窗口本身，出现 783.8% 这种假读数。
-
-    ⚠️ **分母要按「这一轮请求的模型」找，不能按 assistant 消息里的模型名找**
-    （2026-11-09 实测的坑）：Claude Code 在 assistant 消息里**只报上游模型名**，
-    `[1M]` 别名会被剥掉；而 `modelUsage` 是**会话累计**，换过模型的会话里两个
-    key 同时存在 ⇒ 按基础名精确 `get()` 会命中**历史**那一项，一个 1M 的会话
-    就把窗口显示成 200k。`want_model` 就是为这个加的。
-
-    分母仍取 `modelUsage[<model>].contextWindow`（实测存在，不猜）。
-    """
-    mu = data.get("modelUsage") or {}
-    if not mu:
-        return ""
-    # 顺序：这一轮请求的模型 → assistant 消息报的模型（老调用方）→ 最大窗口
-    info = _model_entry(mu, want_model)
-    if info is None:
-        info = _model_entry(mu, last_model)
-    if info is None:
-        # 多模型（主模型 + 子任务模型）时取窗口最大的那个，比 next(iter()) 稳
-        info = max(mu.values(), key=lambda x: x.get("contextWindow") or 0)
-    win = info.get("contextWindow") or 0
-    if not win or not last_usage:
-        # 没拿到逐条 assistant usage 时**宁可不显示**，也不拿累计值冒充上下文
-        return ""
-    used = sum(int(last_usage.get(k) or 0) for k in (
-        "input_tokens", "cache_read_input_tokens",
-        "cache_creation_input_tokens", "output_tokens"))
-    if used <= 0:
-        return ""
-    pct = used * 100.0 / win
-
-    def k(n):
-        return f"{n / 1_000_000:.1f}M" if n >= 1_000_000 else f"{n / 1000:.1f}k"
-
-    return f"\n\n> 📊 上下文 {pct:.1f}% ({k(used)}/{k(win)})"
+# 上下文回显已抽成通用契约：`core/context_footer.py`；
+# Claude 的 result 抽取在 `core/runner.py`（具体 harness 的适配不放进通用契约）。
+# 这里保留旧的 `usage_footer()` 入口，老调用方（单测 / 下游适配器）不用改。
+def usage_footer(data, last_usage=None, last_model=None, want_model=None,
+                 template=None):
+    """兼容旧入口：Claude result → 默认/自定义模板回显文本。"""
+    from core.context_footer import render_footer
+    from core.runner import claude_context_usage
+    u = claude_context_usage(data, last_usage, last_model, want_model)
+    return render_footer(u["used"], u["size"], template=template) if u else ""
 
 
 def _looks_like_resume_failure(text):

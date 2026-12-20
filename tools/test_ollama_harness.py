@@ -21,6 +21,7 @@ import time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))), "app"))
 
+from core import context_footer  # noqa: E402
 from core.bridge_core import CoreMixin  # noqa: E402
 from core.harness_ollama import (  # noqa: E402
     OllamaMqttError, OllamaRunner, SYSTEM_PROMPT, _clean_answer, _msg_tokens)
@@ -377,8 +378,13 @@ def test_success_and_usage_footer():
     r._new_conn = lambda: (FakeConn(ok_body("好的", p_tok=100, e_tok=20)), "/api/chat")
     res = r.run("你好", None, ".")
     check("ok=True", res["ok"] is True and res["text"] == "好的")
-    check("footer 有 📊 上下文", "📊 上下文 1.5% (0.1k/8.2k)" in res["usage_footer"],
-          repr(res["usage_footer"]))
+    check("只上报结构化 context_usage（不自己拼文案）",
+          res.get("context_usage") == {"used": 120, "size": 8192}
+          and res.get("usage_footer") == "",
+          repr((res.get("context_usage"), res.get("usage_footer"))))
+    footer, _ = context_footer.resolve_footer(res, show=True)
+    check("内核按默认模板渲染 📊 上下文",
+          "📊 上下文 1.5% (0.1k/8.2k)" in footer, repr(footer))
     check("session_id 非空", bool(res["session_id"]))
 
     # HTTP 错误
@@ -421,9 +427,12 @@ def test_tool_roundtrip():
     check("tools=1", res["tools"] == 1)
     check("第二轮 messages 带 tool 角色",
           any(m.get("role") == "tool" for m in seen[1]))
-    check("footer 取最后一次调用（268 而非 210）",
-          "上下文 3.3%" in res["usage_footer"]
-          and "2.6%" not in res["usage_footer"], repr(res["usage_footer"]))
+    check("context_usage 取最后一次调用（268 而非 210）",
+          res.get("context_usage") == {"used": 268, "size": 8192},
+          repr(res.get("context_usage")))
+    footer, _ = context_footer.resolve_footer(res, show=True)
+    check("渲染取最后一次调用（3.3% 而非 2.6%）",
+          "上下文 3.3%" in footer and "2.6%" not in footer, repr(footer))
 
 
 def test_no_think_and_truncation_retry():

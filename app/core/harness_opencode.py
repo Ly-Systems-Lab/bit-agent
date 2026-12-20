@@ -516,6 +516,8 @@ class OpencodeRunner:
                 "is_error": not ok,
                 "subtype": state.terminal or ("timeout" if timed_out else "unknown"),
                 "denials": list(state.denials),
+                # OpenCode 目前没有可靠的真实上下文占用上报 ⇒ 不显示（不冒充）。
+                "context_usage": None,
                 "usage_footer": "",
                 "timed_out": timed_out,
                 "stopped": stopped and not timed_out,

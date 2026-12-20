@@ -211,6 +211,7 @@ class EdgeAgentRunner:
                 "is_error": True,
                 "subtype": "error",
                 "denials": [],
+                "context_usage": None,
                 "usage_footer": "",
                 "timed_out": False,
                 "stopped": False,

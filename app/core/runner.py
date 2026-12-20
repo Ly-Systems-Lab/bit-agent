@@ -16,7 +16,70 @@ from datetime import datetime
 
 from common import LOGDIR, PROGRESS_RAW_CAP, ROOT, log
 from core.harness_caps import HarnessCaps
-from core.text import usage_footer
+from core import context_footer
+
+
+def _model_entry(mu, name):
+    """在 `modelUsage` 里找 `name` 那一项。找不到返回 None。
+
+    三种匹配"越具体越优先"：精确 → 忽略大小写 → 前缀（取**最长**的那个）。
+    取最长是有原因的：换过模型的会话里 `mu` 会同时有
+    `...-1017`（窗口 200k）和 `...-1017[1m]`（窗口 1M）两项，
+    短名字会**同时匹配**两个 —— 取先命中的那个就必然看运气。
+    """
+    if not name:
+        return None
+    if name in mu:
+        return mu[name]
+    low = name.lower()
+    for k, v in mu.items():
+        if k.lower() == low:
+            return v
+    cands = [(k, v) for k, v in mu.items()
+             if k.startswith(name) or name.startswith(k)]
+    if not cands:
+        return None
+    cands.sort(key=lambda kv: len(kv[0]), reverse=True)
+    return cands[0][1]
+
+
+def claude_context_usage(data, last_usage=None, last_model=None, want_model=None):
+    """Claude Code 的 result → 真实上下文占用 `{"used", "size"}` / None。
+
+    ⚠️ **分子必须取"本轮最后一次 assistant 调用"的 usage，不能取 modelUsage 的
+    累计值。** `modelUsage` 是一次 `claude -p` 里**所有 API 调用**的合计 ——
+    只要这轮用过工具，同一段上下文就会被反复重发，累计值随调用次数线性膨胀。
+    实测一个 4~5 次调用的普通任务：`modelUsage` 合计 93.7k，而最后一次调用的
+    prompt 只有 45k（窗口 1M）⇒ 用累计值会报 9.4%，真实占用只有 4.5%。
+    工具调用再多几轮，累计值就会超过窗口本身，出现 783.8% 这种假读数。
+
+    ⚠️ **分母要按「这一轮请求的模型」找，不能按 assistant 消息里的模型名找**
+    （2026-11-09 实测的坑）：Claude Code 在 assistant 消息里**只报上游模型名**，
+    `[1M]` 别名会被剥掉；而 `modelUsage` 是**会话累计**，换过模型的会话里两个
+    key 同时存在 ⇒ 按基础名精确 `get()` 会命中**历史**那一项，一个 1M 的会话
+    就把窗口显示成 200k。`want_model` 就是为这个加的。
+
+    分母仍取 `modelUsage[<model>].contextWindow`（实测存在，不猜）。
+    """
+    data = data if isinstance(data, dict) else {}
+    mu = data.get("modelUsage") or {}
+    if not mu:
+        return None
+    # 顺序：这一轮请求的模型 → assistant 消息报的模型（老调用方）→ 最大窗口
+    info = _model_entry(mu, want_model)
+    if info is None:
+        info = _model_entry(mu, last_model)
+    if info is None:
+        # 多模型（主模型 + 子任务模型）时取窗口最大的那个，比 next(iter()) 稳
+        info = max(mu.values(), key=lambda x: x.get("contextWindow") or 0)
+    win = int(info.get("contextWindow") or 0)
+    if not win or not last_usage:
+        # 没拿到逐条 assistant usage 时**宁可不显示**，也不拿累计值冒充上下文
+        return None
+    used = sum(int(last_usage.get(k) or 0) for k in (
+        "input_tokens", "cache_read_input_tokens",
+        "cache_creation_input_tokens", "output_tokens"))
+    return context_footer.normalize_usage({"used": used, "size": win})
 
 
 def _clip(s, n):
@@ -109,6 +172,8 @@ class Runner:
         self.allowed = allowed
         self.disallowed = disallowed
         self.inject_env = inject_env
+        # 兼容旧构造调用保留；**开关已收归内核**（`CC_SHOW_USAGE`，见
+        # `core/context_footer.py`），这里只上交真实 usage，是否显示由内核决定。
         self.show_usage = show_usage
         self._lock = threading.Lock()
         self._proc = None
@@ -392,10 +457,11 @@ class Runner:
             "subtype": data.get("subtype"),
             "denials": data.get("permission_denials") or [],
             # ⚠️ 上下文占用取**逐条 assistant 的 usage**（最后一次调用的 prompt 大小），
-            #    不能取 result.modelUsage 的累计值 —— 详见 usage_footer() 的说明。
-            "usage_footer": (usage_footer(data, acc["last_usage"], acc["last_model"],
-                                          want_model=used_model)
-                             if self.show_usage else ""),
+            #    不能取 result.modelUsage 的累计值 —— 详见 core/context_footer.py。
+            # 只交真实数值；文案渲染与 `CC_SHOW_USAGE` 开关统一由内核做。
+            "context_usage": claude_context_usage(
+                data, acc["last_usage"], acc["last_model"], want_model=used_model),
+            "usage_footer": "",
             "timed_out": timed_out,
             "stopped": stopped and not timed_out,
             "rc": p.returncode,

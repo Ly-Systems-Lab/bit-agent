@@ -23,6 +23,7 @@ import time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))), "app"))
 
+from core import context_footer  # noqa: E402
 from core.harness_edge import SYSTEM_PROMPT, new_shared  # noqa: E402
 from core.harness_ollama import OllamaRunner  # noqa: E402
 from core.harness_openai import OpenAiRunner  # noqa: E402
@@ -143,9 +144,12 @@ def test_wire_format():
           and body["messages"][0]["content"] == SYSTEM_PROMPT)
     check("不发送 /no_think（Qwen 本地专属）",
           "/no_think" not in json.dumps(body, ensure_ascii=False))
-    check("footer 分母是档案窗口 32.8k",
-          "📊 上下文" in res["usage_footer"] and "32.8k" in res["usage_footer"],
-          repr(res["usage_footer"]))
+    check("context_usage 分母是档案窗口 32768",
+          res.get("context_usage") == {"used": 122, "size": 32768},
+          repr(res.get("context_usage")))
+    footer, _ = context_footer.resolve_footer(res, show=True)
+    check("内核渲染 📊 上下文且分母 32.8k",
+          "📊 上下文" in footer and "32.8k" in footer, repr(footer))
     # 真实 _new_conn 的路径拼接（创建对象不发起连接）
     conn, path = make_runner(base_url="https://api.deepseek.com/v1/")._new_conn()
     check("_new_conn 路径拼接 /v1/chat/completions",
@@ -215,8 +219,11 @@ def test_tool_roundtrip():
     check("tool 回执带匹配的 tool_call_id",
           tool_msg["tool_call_id"] == "call_abc"
           and json.loads(tool_msg["content"]).get("ok") is True)
-    check("footer 取最后一次 usage（268 / 32768）",
-          "0.8%" in res["usage_footer"], repr(res["usage_footer"]))
+    check("context_usage 取最后一次 usage（268 / 32768）",
+          res.get("context_usage") == {"used": 268, "size": 32768},
+          repr(res.get("context_usage")))
+    footer, _ = context_footer.resolve_footer(res, show=True)
+    check("渲染 0.8%", "0.8%" in footer, repr(footer))
     hist = r._histories_get(res["session_id"])
     a_hist = [m for m in hist if m.get("role") == "assistant" and m.get("tool_calls")]
     check("规范历史里 arguments 存成 dict",
