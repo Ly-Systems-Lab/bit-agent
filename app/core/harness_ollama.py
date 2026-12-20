@@ -121,10 +121,13 @@ class OllamaRunner(EdgeRunner):
                 msgs.append({"role": role,
                              "content": m.get("content") or ""})
         note = self._memory_user_note(memory)
+        retry_note = self._remember_retry_user_note(remember_retry)
         for i in range(len(msgs) - 1, -1, -1):
             if msgs[i].get("role") == "user" and isinstance(msgs[i].get("content"), str):
                 if note:
                     msgs[i]["content"] = msgs[i]["content"] + note
+                if retry_note:
+                    msgs[i]["content"] = msgs[i]["content"] + retry_note
                 if "/no_think" not in msgs[i]["content"]:
                     msgs[i]["content"] = msgs[i]["content"] + "\n/no_think"
                 break

@@ -422,6 +422,15 @@ _REMEMBER_RETRY_NOTE = (
     "不能只口头声称已记住；现在必须立即直接调用 remember 工具，"
     "把要记住的事实写进 text 字段（简洁一条，≤300 字），不要输出思考或解释文字。"
 )
+# 云端小模型（GLM-4-Flash）实测会忽略 system 里的重试提示，连 tool_choice=required
+# 也不起作用；把同一条强制指令贴到最后一条 user 消息尾部才稳定触发工具调用
+# （实测 0/5 → 5/5）。仅加在请求副本里，不进历史。
+_REMEMBER_RETRY_USER_NOTE = (
+    "\n\n【系统提示：现在必须调用 remember 工具，不要用文字回复；"
+    "text 字段写一条完整的长期记忆事实。如果用户说的是「这个形式 / 这样 / 刚才那样」"
+    "之类的指代，请结合上文写成脱离上下文也能看懂的事实"
+    "（例如「用户希望以后发表情包使用 emoji 形式」）。】"
+)
 
 
 class EdgeMqttError(Exception):
@@ -942,6 +951,10 @@ class EdgeRunner:
         if not memory:
             return ""
         return _MEMORY_USER_NOTE + memory
+
+    def _remember_retry_user_note(self, remember_retry):
+        """强制重试时贴在最后一条 user 消息尾部的指令（仅请求副本）。"""
+        return _REMEMBER_RETRY_USER_NOTE if remember_retry else ""
 
     def _build_messages(self, history, retry=False, summary="",
                         device_retry=False, remember_retry=False):

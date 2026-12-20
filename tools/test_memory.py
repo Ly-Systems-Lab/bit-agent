@@ -455,6 +455,14 @@ def test_remember_skip_guard():
               "强制重试" in seen[1][0]["content"]
               and "remember" in seen[1][0]["content"],
               seen[1][0]["content"][-160:])
+        last_user_retry = next((m.get("content") or "" for m in reversed(seen[1])
+                                if m.get("role") == "user"), "")
+        check("重试时最后一条 user 消息尾部也带强制 remember 指令",
+              "必须调用 remember 工具" in last_user_retry,
+              last_user_retry[-160:])
+        check("强制指令只进请求副本、不污染历史",
+              all((m.get("content") or "") != last_user_retry
+                  for m in (r._shared["histories"].get(res["session_id"]) or [])))
         check("重试后真的写入长期记忆",
               mm.count() == 1 and "不吃香菜" in mm.entries()[0]["text"],
               str(mm.entries()))
@@ -499,6 +507,10 @@ def test_remember_skip_guard():
             remember_retry=True)
         check("OpenAI _build_messages 透传 remember_retry",
               "强制重试" in m[0]["content"] and "remember" in m[0]["content"])
+        check("OpenAI 重试时最后一条 user 消息尾部也带强制 remember 指令",
+              "必须调用 remember 工具" in (m[-1].get("content") or "")
+              and "这个形式" in (m[-1].get("content") or ""),
+              (m[-1].get("content") or "")[-160:])
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
