@@ -68,7 +68,7 @@ CC_OLLAMA_NUM_PREDICT=512
 # CC_WEB_FETCH_MAX_TOKENS=1200
 # CC_WEB_ALLOW_HOSTS=
 
-# 云端副线参考（OpenAI 兼容）：智谱 https://open.bigmodel.cn/api/paas/v4 + glm-4.7-flash；
+# 云端副线参考（OpenAI 兼容）：智谱 https://open.bigmodel.cn/api/paas/v4 + glm-4-flash；
 # 百炼 https://dashscope.aliyuncs.com/compatible-mode/v1 + qwen；混元 Lite 已停服。
 
 # ---------- 设备控制 MQTT（发布到 hub/command/<device>，等对应 /ack）----------

@@ -187,13 +187,13 @@ def test_build_edge_agent():
             edge3 = make_edge(tmp3, {
                 "CC_HARNESS": "openai",
                 "CC_CLOUD_BASE_URL": "https://example.invalid/v1",
-                "CC_CLOUD_MODEL": "glm-4.7-flash",
+                "CC_CLOUD_MODEL": "glm-4-flash",
                 "CC_CLOUD_NUM_CTX": "65536",
             }, env=env)
             c3 = edge3.model_manager.current()
             check("CC_HARNESS=openai ⇒ 默认 cloud 档案",
                   c3.id == "cloud" and c3.harness == "openai"
-                  and c3.model == "glm-4.7-flash"
+                  and c3.model == "glm-4-flash"
                   and c3.base_url == "https://example.invalid/v1",
                   f"{c3.id}/{c3.harness}/{c3.model}")
             check("云端 key 从 env 表解析",
