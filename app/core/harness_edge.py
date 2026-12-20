@@ -62,7 +62,8 @@ HARD_RULES = (
     "【记住】只在用户明确要求记住某件事时（如「记住…」「记一下…」）才调用 remember "
     "工具记录一条事实；用户明确要求记住时必须真的调用 remember 工具，不能只在口头"
     "回复「记住了」；不要擅自记录寒暄、猜测或「未知/不知道/需要对方告知」这类"
-    "不确定内容，也不要记录密码等敏感信息。\n"
+    "不确定内容，也不要记录密码等敏感信息；如果用户要记住的内容指代不清或确实"
+    "不明确，不要谎称已记住、也不要把猜测写进记忆，先用一句话反问确认要记什么。\n"
     "【回忆】系统若提供了长期记忆且与用户当前问题相关（如用户问「我是谁」"
     "「我叫什么」「我早上喝什么」），必须直接依据长期记忆回答，把记忆内容当作已确认的"
     "事实陈述；记忆条目可能是用户原话（其中的「我」指用户本人）；不要说不知道、不记得"
@@ -304,6 +305,40 @@ def needs_device_tool(user_text, reply_text):
     if intent == "ambiguous" and _looks_like_device_question(reply_text):
         return False
     return True
+
+
+# 口头“已记住”的声明词：避免把「已经记住了。还需要记住别的吗？」当成反问转述。
+_REMEMBER_DONE_CLAIM_CUES = (
+    "已记住", "已经记住", "记住了", "已记下", "已经记下", "记下了", "记好了",
+    "已记好", "记牢了", "已记录", "已经记录", "已写入", "已经写入", "已保存",
+    "保存好了", "已添加", "已经添加", "帮你记下", "帮你记住", "记在长期记忆",
+    "记到长期记忆", "存入长期记忆",
+)
+
+
+def _claims_remember_done(reply):
+    r = reply or ""
+    return any(cue in r for cue in _REMEMBER_DONE_CLAIM_CUES)
+
+
+_REMEMBER_QUESTION_CUES = (
+    "请确认", "确认一下", "你是想", "你是指", "是指的", "需要我记住",
+    "要我记住", "记住的是", "要记住的是", "具体是", "具体内容", "哪一条",
+    "哪一个", "哪方面", "可以告诉我", "告诉我一下", "明确要求", "是否",
+    "要不要", "对吗", "是吗", "是不是", "你想让我", "你想我",
+)
+
+
+def _looks_like_remember_question(reply):
+    """模型是否在向用户反问/请求确认（而不是声称已经记住）。"""
+    r = (reply or "").strip()
+    if not r or _claims_remember_done(r):
+        return False
+    if any(k in r for k in _REMEMBER_QUESTION_CUES):
+        return True
+    if "？" in r or "?" in r:
+        return True
+    return False
 
 
 def normalize_device(value):
@@ -720,6 +755,20 @@ class EdgeRunner:
                                 REMEMBER_SKIP_MAX_RETRIES,
                                 _clean_answer(content)[:60].replace("\n", " "))
                             continue
+                        # 重试耗尽：如果模型最后是在反问/请用户确认（且没声称
+                        # 已记住），优先转述这句反问，保住正常对话；假完成/
+                        # 带问句的假成功仍走如实报错。
+                        last_reply = _clean_answer(content)
+                        if _looks_like_remember_question(last_reply):
+                            final_text = last_reply
+                            history.append({"role": "assistant",
+                                            "content": final_text})
+                            log.warning(
+                                "[%s] 重试耗尽但模型在反问/确认 ⇒ 转述反问"
+                                "（未写入长期记忆）：%s",
+                                self.name,
+                                last_reply[:80].replace("\n", " "))
+                            break
                         is_error = True
                         final_text = (
                             f"（没有写入长期记忆：{self.trunc_label}连续 "

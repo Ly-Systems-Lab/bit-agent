@@ -35,7 +35,8 @@ from core.bridge_core import CoreMixin  # noqa: E402
 from core.context_budget import est_tokens, msg_tokens  # noqa: E402
 from core.harness_edge import (  # noqa: E402
     HARD_RULES, REMEMBER_TOOL, TOOLS, compose_system_prompt,
-    has_remember_intent, remember_write_requested)
+    has_remember_intent, remember_write_requested,
+    _looks_like_remember_question)
 from core.harness_ollama import OllamaRunner  # noqa: E402
 from core.harness_openai import OpenAiRunner  # noqa: E402
 
@@ -511,6 +512,57 @@ def test_remember_skip_guard():
               "必须调用 remember 工具" in (m[-1].get("content") or "")
               and "这个形式" in (m[-1].get("content") or ""),
               (m[-1].get("content") or "")[-160:])
+
+        # 5) 重试耗尽但最后一句是在反问/请求确认 ⇒ 转述反问，保住正常对话
+        mm5 = MemoryManager(os.path.join(tmp, "memory5.json"))
+        seen5 = []
+        question = ("哦，看来我需要你明确要求我记住这个信息。"
+                    "你可以告诉我具体要记住什么吗？")
+        seq5 = [
+            {"role": "assistant", "content": "好的，我记住了。"},
+            {"role": "assistant", "content": "好的，我记住了。"},
+            {"role": "assistant", "content": question},
+        ]
+        r5 = OllamaRunner(memory_fn=mm5.recall_text,
+                          remember_fn=mm5.add_from_tool,
+                          tools=TOOLS + [REMEMBER_TOOL])
+        r5._chat = lambda messages, tools=None: (
+            seen5.append(messages) or
+            (seq5.pop(0), "", False, False,
+             {"prompt_eval_count": 60, "eval_count": 5}))
+        res5 = r5.run("记住刚才那个", "sess-skip-5", ".")
+        check("重试耗尽但模型反问 ⇒ 转述反问而非报错",
+              len(seen5) == 3 and res5["ok"] is True
+              and res5["is_error"] is False and res5["text"] == question
+              and mm5.count() == 0,
+              res5["text"][:80])
+        hist5 = r5._shared["histories"].get(res5["session_id"]) or []
+        check("转述反问后假完成不进历史、反问进入对话",
+              all("我记住了" not in (m.get("content") or "") for m in hist5)
+              and hist5 and hist5[-1].get("content") == question)
+
+        # 6) 假完成 + 结尾问句仍应报错（不能把带问句的假成功当成反问转述）
+        mm6 = MemoryManager(os.path.join(tmp, "memory6.json"))
+        seen6 = []
+        r6 = OllamaRunner(memory_fn=mm6.recall_text,
+                          remember_fn=mm6.add_from_tool,
+                          tools=TOOLS + [REMEMBER_TOOL])
+        r6._chat = lambda messages, tools=None: (
+            seen6.append(messages) or
+            ({"role": "assistant",
+              "content": "好的，我已经记住了。还需要记住别的吗？"},
+             "", False, False, {"prompt_eval_count": 60, "eval_count": 5}))
+        res6 = r6.run("记住我明天中午要去钓鱼", "sess-skip-6", ".")
+        check("带问句的假完成仍如实报错",
+              len(seen6) == 3 and res6["is_error"] is True
+              and "没有写入长期记忆" in res6["text"]
+              and "已经记住了" not in res6["text"] and mm6.count() == 0,
+              res6["text"][:80])
+        check("反问识别：澄清问句为真、假完成带问句为假",
+              _looks_like_remember_question(question) is True
+              and _looks_like_remember_question(
+                  "好的，我已经记住了。还需要记住别的吗？") is False
+              and _looks_like_remember_question("已经记下了，请放心。") is False)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
