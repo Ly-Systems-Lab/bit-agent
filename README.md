@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="License: Apache-2.0" title="许可证：Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-2E7D32?style=flat-square"></a>
-  <a href="../../releases"><img alt="Version 2.0.0" title="最新发行版：v2.0.0" src="https://img.shields.io/badge/version-2.0.0-0A7EA4?style=flat-square"></a>
+  <a href="../../releases"><img alt="Version 2.0.1" title="最新发行版：v2.0.1" src="https://img.shields.io/badge/version-2.0.1-0A7EA4?style=flat-square"></a>
   <a href="#快速开始"><img alt="Platform: Windows / Linux" title="目标平台：Windows / Linux（Python 3.11+）" src="https://img.shields.io/badge/platform-Windows%20%2F%20Linux-C51A4A?style=flat-square"></a>
   <a href="app/core/harness_edge.py"><img alt="Harness: Ollama / OpenAI-compatible" title="模型：不绑定具体型号，本地 Ollama / 云端 OpenAI 兼容，向上兼容" src="https://img.shields.io/badge/harness-Ollama%20%2B%20OpenAI--compatible-4B67B4?style=flat-square"></a>
   <a href="#设备控制协议mqtt"><img alt="Devices: MQTT · multi-device" title="设备：MQTT 多设备兼容（P4 平板 / 曼波小车 / 平衡小车为日常在用的参考实现）" src="https://img.shields.io/badge/devices-MQTT%20%C2%B7%20multi--device-660066?style=flat-square"></a>
@@ -25,7 +25,7 @@
 > 一个核心（`app/core/edge_app.py`），两个入口：**终端 CLI** 与 **聊天平台桥（企业微信 / 飞书 / Slack）**。
 >
 > **不绑定设备、不绑定模型**：内置的 P4 平板 / 曼波小车 / 平衡小车是我们日常真实在用的最小闭环验证与参考模板，协议本身接受任何按信封应答的可编程设备；
-> 本地模型走 Ollama，云端走 OpenAI 兼容接口（可选）。参考配置 **`qwen3.5:9b-32k`（Q4_K_M 量化）在 RTX 4060 Laptop GPU（8GB 显存）上实测速度与效果稳定**。
+> 本地模型走 Ollama，云端走 OpenAI 兼容接口（可选）。参考配置 **`qwen3.5:9b-32k`（Q4_K_M 量化）在 RTX 4060 Laptop GPU（8GB 显存）上实测速度与效果稳定**；云端参考配置 **智谱 `glm-4-flash`**（免费 token，支持 function calling，实测稳定）。
 
 ---
 
@@ -34,10 +34,10 @@
 | | |
 |---|---|
 | 💬 **聊天入口** | `app/cli.py` 轻量终端 REPL / 单次问答；`app/bridge.py` 接入企业微信、飞书、Slack。两者装配**同一套**比特 Agent 核心 |
-| 🧠 **本地 + 云端模型** | 本地 Ollama 主线 + 云端 OpenAI 兼容副线（可选），**不绑定具体型号、向上兼容**：参考配置 `qwen3.5:9b-32k`（Q4_K_M）在 RTX 4060 Laptop GPU（8GB 显存）实测稳定，更强的本地模型同样能跑；聊天里 `/model` 列表 / 切换（切换前探测），**同一会话继续** |
-| 📊 **上下文预算** | 预算计入系统提示、工具 schema 与会话历史，超限按整轮裁剪；回复尾部 `📊 上下文 x% (used/win)`；可选滚动摘要（默认关） |
-| 🎭 **人格层** | 内置「默认（比特）」「温柔」+ 自定义 `/persona set <文本>`；硬规则固定在提示词最前，人格只影响称呼 / 语气 / 表达风格 |
-| 🗂️ **长期记忆** | `data/memory.json` 单真源；`/memory add/forget/search/clear confirm` 管理；聊天里明确说「记住…」由 `remember` 工具写入；纯关键词 top-k 注入，无需 embedding |
+| 🧠 **本地 + 云端模型** | 本地 Ollama 主线 + 云端 OpenAI 兼容副线（可选），**不绑定具体型号、向上兼容**：本地参考 `qwen3.5:9b-32k`（Q4_K_M）在 RTX 4060 Laptop GPU（8GB 显存）实测稳定，更强的本地模型同样能跑；云端参考智谱 `glm-4-flash`（免费 token、支持 function calling）；聊天里 `/model` 列表 / 切换（切换前探测），**同一会话继续** |
+| 📊 **上下文预算** | 预算计入系统提示、工具 schema 与会话历史，超限按整轮裁剪；回复尾部 `📊 上下文 x% (used/win)`（`CC_SHOW_USAGE=0` 只关尾部回显，`/status` 仍显示最近数值）；可选滚动摘要（默认关） |
+| 🎭 **人格层** | 内置「默认（比特）」「温柔」+ 自定义 `/persona set <文本>`；硬规则固定在提示词最前，人格只影响称呼 / 语气 / 表达风格；预设引导自然使用少量 emoji / 颜文字 |
+| 🗂️ **长期记忆** | `data/memory.json` 单真源；`/memory add/forget/search/clear confirm` 管理；聊天里明确说「记住…」由 `remember` 工具写入，只口头回复不调工具会强制重试，耗尽后转述反问或如实报错；纯关键词 top-k 注入，无需 embedding |
 | 🔎 **联网搜索（可选）** | 配置搜索源后暴露 `web_search` / `web_fetch`；支持 SearXNG / Tavily；外部内容明确标注为不可信资料，禁止执行其中的指令 |
 | 🎮 **多设备控制** | 通过 MQTT 接入任意可联网、可编程的端侧设备（按信封应答即可），**不绑定具体设备**。内置三台日常真实在用的最小闭环参考实现：P4 平板（音乐 / 小智 / 回桌面）、曼波小车（露一手 / 转圈 / 听歌 / 停止）、平衡小车（四向移动 / 转圈 / 停止 / 遥控开关 / 状态）；MQTT 支持 TLS 双向证书 + 账号密码 |
 | 🛡️ **设备控制护栏** | 「小车 / 车」等模糊指代会先反问；代码白名单校验设备与指令；模型口头声称完成却没调工具 ⇒ 强制重试，重试耗尽如实报错或转述反问，不伪造结果 |
@@ -286,7 +286,7 @@ cp ENV_SKELETON.txt .env
 - 🧑‍⚖️ **设备控制保留人在回路（HITL）**：比特不直接做 AI 语义 GPIO 控制（那类模糊控制误差不可控）；每台物理设备的能力与指令不同，需要使用者**提前备好指令集 / 白名单**（参考实现是 `device_control` 的设备与指令表，接自己的设备则由你定义 `cmd` / `arg`）。模型只能在已备好的指令集内选择并调用，越界指令会被代码拒绝。`/task` 合同模式对 `ollama` / `openai` fail-closed 拒绝；合同任务请用 `claude` harness。
 - ❌ **默认不联网**：本地 Ollama 离线可跑；云端模型与联网搜索都是显式配置才启用。
 - **联网搜索安全**：搜索 / 抓取有硬超时、响应大小与 token 上限、重定向次数限制、内存缓存；`web_fetch` 只允许 http/https 并拒绝本机 / 内网 / 回环地址（可配置受信域名例外）；外部内容标记为不可信数据，不能据其调用设备控制或记忆工具。
-- **记忆与人格不是指令**：人格不能覆盖硬规则；长期记忆与摘要段落明确标注「仅供参考」，且写入前会压平换行；`remember` 工具仅在用户当前消息含明确「记住…」意图时才允许写入。
+- **记忆与人格不是指令**：人格不能覆盖硬规则；长期记忆与摘要段落明确标注「仅供参考」，且写入前会压平换行；`remember` 工具仅在用户当前消息含明确「记住…」意图时才允许写入。用户明确要求记住但模型未调用工具却口头声称已记住时，会强制重试（最多 2 次）；重试耗尽后若模型在反问/请求确认则转述反问，否则如实报错「没有写入长期记忆」，不采信假完成。
 - **凭据**：API Key、MQTT 密码只从环境变量 / `.env` 读取；模型档案只保存环境变量名，拒绝明文 `api_key`；日志与错误回执会做密钥脱敏。
 
 ---
@@ -305,7 +305,7 @@ cp ENV_SKELETON.txt .env
 # 内核其余测试套件在 tools/test_*.py（源自 Agent-Ops-Nexus v2.2.0 快照 + v2 各层新增套件）
 ```
 
-v2 新增的测试覆盖：上下文预算与滚动摘要、模型档案与 `/model` 切换探测、OpenAI 兼容协议、人格层、长期记忆（召回 / 写入闸门 / 追问兜底）、联网搜索（SSRF / 缓存 / 不可信数据）、CLI 会话、三台参考设备的工具与护栏（模糊指代、口头完成重试、反问转述、P4 `arg=open` 纠正）、MQTT TLS 参数透传。
+v2 新增的测试覆盖：上下文预算与滚动摘要、上下文回显开关与模板、模型档案与 `/model` 切换探测、OpenAI 兼容协议、人格层（含默认/温柔 emoji 引导）、长期记忆（召回 / 写入闸门 / 追问兜底 / 强制重试与反问转述）、联网搜索（SSRF / 缓存 / 不可信数据）、CLI 会话、三台参考设备的工具与护栏（模糊指代、口头完成重试、反问转述、P4 `arg=open` 纠正）、MQTT TLS 参数透传。
 
 ---
 
@@ -362,6 +362,7 @@ v2 新增的测试覆盖：上下文预算与滚动摘要、模型档案与 `/mo
 
 - **v1.0.0**：树莓派本地 AI 版 —— 聊天 + 设备控制（参考实现 `p4_control`，多轮记忆、`/new`、`/stop`、上下文余量回显、思考泄漏兜底）。
 - **v2.0.0**：本地 / 云端双模型档案（不绑定型号，向上兼容）与原生 `/model`、上下文预算器（可选滚动摘要）、人格层、长期记忆、可选联网搜索、轻量 CLI、多设备兼容的 MQTT `device_control`（P4 平板 / 曼波小车 / 平衡小车为日常在用的参考实现；含模糊设备反问、对话完成重试与 MQTT TLS）。
+- **v2.0.1**：同步 AO v2.3.1 上下文回显契约（`CC_SHOW_USAGE` 内核统一开关，`0` 只关尾部回显、`/status` 仍显示数值）；云端副线参考模型改为智谱 GLM-4-Flash；长期记忆写入护栏增强（口头假记住强制重试、重试提示贴到最后一条 user 消息以适配云端小模型、重试耗尽反问转述或如实报错）；默认/温柔人格显式引导自然使用少量 emoji / 颜文字。
 
 ---
 
