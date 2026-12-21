@@ -55,8 +55,8 @@ CC_OLLAMA_NUM_PREDICT=512
 # 可选：长期记忆单真源文件（留空 = data/memory.json；聊天里 `/memory` 管理）
 # CC_MEMORY_FILE=
 
-# 可选：联网搜索（默认不启用；配置 CC_SEARCH_PROVIDER=searxng|tavily 后生效）
-# SearXNG 需本机跑服务并开启 format=json；Tavily 的 key 放 CC_SEARCH_API_KEY
+# 可选：联网搜索（默认不启用；配置 CC_SEARCH_PROVIDER=bocha|searxng|tavily 后生效）
+# 博查 / Tavily 的 key 放 CC_SEARCH_API_KEY；SearXNG 需本机跑服务并开启 format=json
 # CC_WEB_SEARCH=1
 # CC_SEARCH_PROVIDER=
 # CC_SEARCH_BASE_URL=

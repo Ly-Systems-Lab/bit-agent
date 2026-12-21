@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="License: Apache-2.0" title="许可证：Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-2E7D32?style=flat-square"></a>
-  <a href="../../releases"><img alt="Version 2.0.1" title="最新发行版：v2.0.1" src="https://img.shields.io/badge/version-2.0.1-0A7EA4?style=flat-square"></a>
+  <a href="../../releases"><img alt="Version 2.1.0" title="最新发行版：v2.1.0" src="https://img.shields.io/badge/version-2.1.0-0A7EA4?style=flat-square"></a>
   <a href="#快速开始"><img alt="Platform: Windows / Linux" title="目标平台：Windows / Linux（Python 3.11+）" src="https://img.shields.io/badge/platform-Windows%20%2F%20Linux-C51A4A?style=flat-square"></a>
   <a href="app/core/harness_edge.py"><img alt="Harness: Ollama / OpenAI-compatible" title="模型：不绑定具体型号，本地 Ollama / 云端 OpenAI 兼容，向上兼容" src="https://img.shields.io/badge/harness-Ollama%20%2B%20OpenAI--compatible-4B67B4?style=flat-square"></a>
   <a href="#设备控制协议mqtt"><img alt="Devices: MQTT · multi-device" title="设备：MQTT 多设备兼容（P4 平板 / 曼波小车 / 平衡小车为日常在用的参考实现）" src="https://img.shields.io/badge/devices-MQTT%20%C2%B7%20multi--device-660066?style=flat-square"></a>
@@ -38,7 +38,7 @@
 | 📊 **上下文预算** | 预算计入系统提示、工具 schema 与会话历史，超限按整轮裁剪；回复尾部 `📊 上下文 x% (used/win)`（`CC_SHOW_USAGE=0` 只关尾部回显，`/status` 仍显示最近数值）；可选滚动摘要（默认关） |
 | 🎭 **人格层** | 内置「默认（比特）」「温柔」+ 自定义 `/persona set <文本>`；硬规则固定在提示词最前，人格只影响称呼 / 语气 / 表达风格；预设引导自然使用少量 emoji / 颜文字 |
 | 🗂️ **长期记忆** | `data/memory.json` 单真源；`/memory add/forget/search/clear confirm` 管理；聊天里明确说「记住…」由 `remember` 工具写入，只口头回复不调工具会强制重试，耗尽后转述反问或如实报错；纯关键词 top-k 注入，无需 embedding |
-| 🔎 **联网搜索（可选）** | 配置搜索源后暴露 `web_search` / `web_fetch`；支持 SearXNG / Tavily；外部内容明确标注为不可信资料，禁止执行其中的指令 |
+| 🔎 **联网搜索（可选）** | 配置搜索源后暴露 `web_search` / `web_fetch`；支持博查 Bocha / SearXNG / Tavily；外部内容明确标注为不可信资料，禁止执行其中的指令 |
 | 🎮 **多设备控制** | 通过 MQTT 接入任意可联网、可编程的端侧设备（按信封应答即可），**不绑定具体设备**。内置三台日常真实在用的最小闭环参考实现：P4 平板（音乐 / 小智 / 回桌面）、曼波小车（露一手 / 转圈 / 听歌 / 停止）、平衡小车（四向移动 / 转圈 / 停止 / 遥控开关 / 状态）；MQTT 支持 TLS 双向证书 + 账号密码 |
 | 🛡️ **设备控制护栏** | 「小车 / 车」等模糊指代会先反问；代码白名单校验设备与指令；模型口头声称完成却没调工具 ⇒ 强制重试，重试耗尽如实报错或转述反问，不伪造结果 |
 | ⏹ **随时可停** | 桥里 `/stop` 关闭在途 HTTP 连接让模型立即中止；CLI 里 Ctrl+C 中断；回执按实际结果措辞 |
@@ -174,10 +174,10 @@ cp ENV_SKELETON.txt .env
 |---|---|---|
 | `CC_PERSONA_FILE` | `data/persona.json` | 人格单真源 |
 | `CC_MEMORY_FILE` | `data/memory.json` | 长期记忆单真源 |
-| `CC_SEARCH_PROVIDER` | 空 | `searxng` 或 `tavily`；留空不启用联网搜索 |
+| `CC_SEARCH_PROVIDER` | 空 | `bocha`、`searxng` 或 `tavily`；留空不启用联网搜索 |
 | `CC_WEB_SEARCH` | `1` | 设 `0` 显式关闭已配置的搜索源 |
-| `CC_SEARCH_BASE_URL` | SearXNG `http://127.0.0.1:8080`；Tavily `https://api.tavily.com` | 搜索源地址 |
-| `CC_SEARCH_API_KEY_ENV` | `CC_SEARCH_API_KEY` | Tavily 密钥所在环境变量名 |
+| `CC_SEARCH_BASE_URL` | 博查 `https://api.bocha.cn`；SearXNG `http://127.0.0.1:8080`；Tavily `https://api.tavily.com` | 搜索源地址 |
+| `CC_SEARCH_API_KEY_ENV` | `CC_SEARCH_API_KEY` | 博查 / Tavily 密钥所在环境变量名 |
 | `CC_SEARCH_TIMEOUT` / `CC_SEARCH_COUNT` / `CC_SEARCH_CACHE_TTL` | `8` / `5` / `600` | 超时（秒）、默认条数、缓存秒数 |
 | `CC_WEB_FETCH_MAX_TOKENS` | `1200` | 单页正文注入上限 |
 | `CC_WEB_ALLOW_HOSTS` | 空 | 逗号分隔，跳过内网解析检查的受信域名（一般留空） |
@@ -305,7 +305,7 @@ cp ENV_SKELETON.txt .env
 # 内核其余测试套件在 tools/test_*.py（源自 Agent-Ops-Nexus v2.2.0 快照 + v2 各层新增套件）
 ```
 
-v2 新增的测试覆盖：上下文预算与滚动摘要、上下文回显开关与模板、模型档案与 `/model` 切换探测、OpenAI 兼容协议、人格层（含默认/温柔 emoji 引导）、长期记忆（召回 / 写入闸门 / 追问兜底 / 强制重试与反问转述）、联网搜索（SSRF / 缓存 / 不可信数据）、CLI 会话、三台参考设备的工具与护栏（模糊指代、口头完成重试、反问转述、P4 `arg=open` 纠正）、MQTT TLS 参数透传。
+v2 新增的测试覆盖：上下文预算与滚动摘要、上下文回显开关与模板、模型档案与 `/model` 切换探测、OpenAI 兼容协议、人格层（含默认/温柔 emoji 引导）、长期记忆（召回 / 写入闸门 / 追问兜底 / 强制重试与反问转述）、联网搜索（博查 / SearXNG / Tavily / SSRF / 缓存 / 不可信数据）、CLI 会话、三台参考设备的工具与护栏（模糊指代、口头完成重试、反问转述、P4 `arg=open` 纠正）、MQTT TLS 参数透传。
 
 ---
 
@@ -322,7 +322,7 @@ v2 新增的测试覆盖：上下文预算与滚动摘要、上下文回显开�
 | [`app/core/agent_models.py`](app/core/agent_models.py) | 模型档案单真源 + `/model` + 切换前探测 |
 | [`app/core/agent_persona.py`](app/core/agent_persona.py) | 人格层（预设 / 自定义 / `/persona`） |
 | [`app/core/agent_memory.py`](app/core/agent_memory.py) | 长期记忆层（关键词检索 / `/memory` / `remember`） |
-| [`app/core/web_search.py`](app/core/web_search.py) | 联网搜索层（SearXNG / Tavily / `web_search` / `web_fetch`） |
+| [`app/core/web_search.py`](app/core/web_search.py) | 联网搜索层（博查 / SearXNG / Tavily / `web_search` / `web_fetch`） |
 | [`app/core/context_budget.py`](app/core/context_budget.py) | 上下文 token 估算与按整轮裁剪 |
 | [`app/core/agent_runner.py`](app/core/agent_runner.py) | 按模型档案路由本地 / 云端运行器（共享会话历史） |
 | [`app/core/bridge_core.py`](app/core/bridge_core.py) | 桥内核（停止回执按 harness 措辞、`/model` / `/persona` / `/memory` 转发） |
@@ -363,6 +363,7 @@ v2 新增的测试覆盖：上下文预算与滚动摘要、上下文回显开�
 - **v1.0.0**：树莓派本地 AI 版 —— 聊天 + 设备控制（参考实现 `p4_control`，多轮记忆、`/new`、`/stop`、上下文余量回显、思考泄漏兜底）。
 - **v2.0.0**：本地 / 云端双模型档案（不绑定型号，向上兼容）与原生 `/model`、上下文预算器（可选滚动摘要）、人格层、长期记忆、可选联网搜索、轻量 CLI、多设备兼容的 MQTT `device_control`（P4 平板 / 曼波小车 / 平衡小车为日常在用的参考实现；含模糊设备反问、对话完成重试与 MQTT TLS）。
 - **v2.0.1**：同步 AO v2.3.1 上下文回显契约（`CC_SHOW_USAGE` 内核统一开关，`0` 只关尾部回显、`/status` 仍显示数值）；云端副线参考模型改为智谱 GLM-4-Flash；长期记忆写入护栏增强（口头假记住强制重试、重试提示贴到最后一条 user 消息以适配云端小模型、重试耗尽反问转述或如实报错）；默认/温柔人格显式引导自然使用少量 emoji / 颜文字。
+- **v2.1.0**：联网搜索新增博查 Bocha 搜索源（`CC_SEARCH_PROVIDER=bocha` + `CC_SEARCH_API_KEY`，中文结果友好；含鉴权 / 额度不足 / 限流 / 业务错误映射与 key 脱敏）；搜索与 `web_fetch` 优先使用 certifi 根证书，修复部分环境默认 CA 不全导致 HTTPS 校验失败；真机验收 `web_search` 带来源引用、`web_fetch` 抓取总结、SSRF 拦截与缓存命中。
 
 ---
 

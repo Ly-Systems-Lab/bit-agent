@@ -4,7 +4,7 @@
 覆盖：
   1. 工具 schema / 硬规则中的「外部不可信数据」约束
   2. SearXNG provider：请求格式、结果清洗/去重/限条、常见错误映射
-  3. Tavily provider：请求格式/Bearer/参数、结果解析、错误映射与 key 脱敏
+  3. Bocha / Tavily provider：请求格式/Bearer/参数、结果解析、错误映射与 key 脱敏
   4. WebSearchService：缓存（命中/TTL/关闭）、web_search 工具结果与错误、无结果
   5. web_fetch：URL 安全校验（仅 http/https、禁本机/内网/回环、DNS 解析检查、
      受信域名白名单）、重定向逐跳校验与次数上限
@@ -33,9 +33,10 @@ from core.harness_edge import HARD_RULES, TOOLS  # noqa: E402
 from core.harness_ollama import OllamaRunner  # noqa: E402
 from core.harness_openai import OpenAiRunner  # noqa: E402
 from core.web_search import (  # noqa: E402
-    HttpError, MAX_FETCH_BYTES, MAX_SEARCH_COUNT, SearchProvider,
-    SearxngProvider, TavilyProvider, WEB_FETCH_TOOL, WEB_SEARCH_TOOL, WEB_TOOLS,
-    WebSearchError, WebSearchService, search_service_from_env)
+    BochaProvider, HttpError, MAX_FETCH_BYTES, MAX_SEARCH_COUNT,
+    SearchProvider, SearxngProvider, TavilyProvider, WEB_FETCH_TOOL,
+    WEB_SEARCH_TOOL, WEB_TOOLS, WebSearchError, WebSearchService,
+    search_service_from_env)
 
 FAIL = []
 
@@ -258,6 +259,123 @@ def test_tavily_provider():
         check("429 ⇒ 限流/额度提示", "限流" in str(e) or "额度" in str(e), str(e))
     try:
         TavilyProvider(
+            api_key="k",
+            http_fn=FakeHttp(lambda m, u, h, b, f: (_ for _ in ()).throw(
+                TimeoutError("t"))),
+        ).search("q")
+        check("超时报错", False)
+    except WebSearchError as e:
+        check("超时 ⇒ 中文提示", "超时" in str(e), str(e))
+
+
+def test_bocha_provider():
+    print("\n== 博查 Bocha provider ==")
+    payload = {"code": 200, "log_id": "log1", "msg": None, "data": {
+        "webPages": {"value": [
+            {"name": "B1", "url": "https://example.org/b1",
+             "snippet": "短摘要", "summary": "长文本摘要"},
+            {"name": "B2", "url": "https://example.org/b2",
+             "snippet": "只有短摘要", "summary": ""},
+        ]},
+    }}
+    body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    fake = FakeHttp(lambda m, u, h, b, f: (200, {}, body))
+    p = BochaProvider(api_key="sk-bocha-secret-key",
+                      base_url="https://api.bocha.cn/", timeout=6,
+                      http_fn=fake)
+    res = p.search("今天天气", count=3)
+    call = fake.calls[0]
+    check("POST /v1/web-search（base_url 尾斜杠不重复）",
+          call["method"] == "POST"
+          and call["url"] == "https://api.bocha.cn/v1/web-search")
+    check("带 Bearer 鉴权",
+          call["headers"].get("Authorization") == "Bearer sk-bocha-secret-key")
+    sent = json.loads(call["body"].decode("utf-8"))
+    check("请求体含 query/count/summary/freshness",
+          sent["query"] == "今天天气" and sent["count"] == 3
+          and sent["summary"] is True and sent["freshness"] == "noLimit",
+          str(sent))
+    check("解析 data.webPages.value 为 title/url/snippet（优先长摘要）",
+          len(res) == 2 and res[0]["title"] == "B1"
+          and res[0]["url"] == "https://example.org/b1"
+          and res[0]["snippet"] == "长文本摘要"
+          and res[1]["snippet"] == "只有短摘要")
+
+    f2 = FakeHttp(lambda m, u, h, b, f: (200, {}, body))
+    BochaProvider(api_key="k1234",
+                  base_url="https://proxy.local/v1/web-search",
+                  http_fn=f2).search("q")
+    check("base_url 已以 /v1/web-search 结尾时不重复",
+          f2.calls[0]["url"] == "https://proxy.local/v1/web-search")
+
+    # 空结果
+    empty = json.dumps({"code": 200, "data": {"webPages": {"value": []}}}).encode()
+    check("空结果返回 []", BochaProvider(
+        api_key="k1234",
+        http_fn=FakeHttp(lambda m, u, h, b, f: (200, {}, empty))).search("q") == [])
+
+    # 缺 key
+    try:
+        BochaProvider(api_key="", api_key_env_name="MY_BOCHA_KEY").search("q")
+        check("缺 key 报错", False)
+    except WebSearchError as e:
+        check("缺 key ⇒ 指明环境变量名",
+              "MY_BOCHA_KEY" in str(e) and "API Key" in str(e), str(e))
+
+    # HTTP 401 错误里 key 必须脱敏
+    try:
+        BochaProvider(
+            api_key="sk-bocha-very-secret-123",
+            http_fn=FakeHttp(lambda m, u, h, b, f: (_ for _ in ()).throw(
+                HttpError(401, "invalid key sk-bocha-very-secret-123"))),
+        ).search("q")
+        check("401 报错", False)
+    except WebSearchError as e:
+        msg = str(e)
+        check("HTTP 401 ⇒ 鉴权失败且 key 被脱敏",
+              "鉴权失败" in msg and "***" in msg
+              and "sk-bocha-very-secret-123" not in msg, msg)
+
+    try:
+        BochaProvider(
+            api_key="k",
+            http_fn=FakeHttp(lambda m, u, h, b, f: (_ for _ in ()).throw(
+                HttpError(403, "You do not have enough money"))),
+        ).search("q")
+        check("HTTP 403 报错", False)
+    except WebSearchError as e:
+        check("HTTP 403 ⇒ 额度不足提示",
+              "额度" in str(e) or "余额" in str(e), str(e))
+
+    # HTTP 200 但 code != 200（业务错误）
+    for code, expect in (("401", "鉴权失败"), ("403", "额度"),
+                         ("429", "限流")):
+        err_body = json.dumps({
+            "code": code, "message": "bad sk-bocha-secret-xyz",
+            "log_id": "l"}).encode("utf-8")
+        try:
+            BochaProvider(
+                api_key="sk-bocha-secret-xyz",
+                http_fn=FakeHttp(lambda m, u, h, b, f, _b=err_body: (200, {}, _b)),
+            ).search("q")
+            check(f"HTTP 200 + code {code} 报错", False)
+        except WebSearchError as e:
+            msg = str(e)
+            check(f"HTTP 200 + code {code} ⇒ {expect}且 key 脱敏",
+                  expect in msg and "sk-bocha-secret-xyz" not in msg, msg)
+
+    # 格式异常
+    bad = json.dumps({"code": 200, "data": {"webPages": {"value": "x"}}}).encode()
+    try:
+        BochaProvider(
+            api_key="k",
+            http_fn=FakeHttp(lambda m, u, h, b, f: (200, {}, bad))).search("q")
+        check("格式异常报错", False)
+    except WebSearchError as e:
+        check("webPages.value 非列表 ⇒ 格式异常", "格式异常" in str(e), str(e))
+
+    try:
+        BochaProvider(
             api_key="k",
             http_fn=FakeHttp(lambda m, u, h, b, f: (_ for _ in ()).throw(
                 TimeoutError("t"))),
@@ -751,11 +869,34 @@ def test_factory():
     check("tavily base_url 可覆盖", s5.provider.base_url
           == "https://mirror.example/v1")
 
+    s6 = mk({"CC_SEARCH_PROVIDER": "bocha",
+             "CC_SEARCH_API_KEY_ENV": "MY_BOCHA_KEY"},
+            env_values={"MY_BOCHA_KEY": "sk-bocha-abc123"})
+    check("bocha 读自定义环境变量名的 key",
+          s6 is not None and s6.provider_name == "bocha"
+          and s6.provider.api_key == "sk-bocha-abc123"
+          and s6.provider.api_key_env_name == "MY_BOCHA_KEY")
+    check("bocha 默认地址", s6.provider.base_url == "https://api.bocha.cn")
+
+    s7 = mk({"CC_SEARCH_PROVIDER": "bocha"})
+    try:
+        s7.search("x")
+        check("bocha 缺 key 时首次搜索报错", False)
+    except WebSearchError as e:
+        check("bocha 缺 key ⇒ 指明 CC_SEARCH_API_KEY",
+              "CC_SEARCH_API_KEY" in str(e), str(e))
+
+    s8 = mk({"CC_SEARCH_PROVIDER": "bocha",
+             "CC_SEARCH_BASE_URL": "https://api.bochaai.com"})
+    check("bocha base_url 可覆盖",
+          s8.provider.base_url == "https://api.bochaai.com")
+
 
 def main():
     test_schemas_and_rules()
     test_searxng_provider()
     test_tavily_provider()
+    test_bocha_provider()
     test_service_cache_and_tool()
     test_fetch_security_and_redirects()
     test_html_extraction_and_truncation()

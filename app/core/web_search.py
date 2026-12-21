@@ -7,9 +7,10 @@
         `web_fetch(url)`            → 抓单个网页正文（去脚本/样式，按 token 截断）
     两个工具只在配置了搜索源（`CC_SEARCH_PROVIDER`）且 `CC_WEB_SEARCH` 开启时
     才加入 Runner 的 tools；未配置 = 和以前完全一样（Pi v1 / 离线行为不变）。
-  · 搜索源：统一 `SearchProvider` 接口，首批实现 `searxng`（自建免费）与
-    `tavily`（免部署、每月有免费额度），用 `CC_SEARCH_PROVIDER=searxng|tavily`
-    配置切换；以后加源只需新增一个类并在 `search_service_from_env` 里注册。
+  · 搜索源：统一 `SearchProvider` 接口，实现 `bocha`（博查，中文结果友好）、
+    `searxng`（自建免费）与 `tavily`（免部署、每月有免费额度），用
+    `CC_SEARCH_PROVIDER=bocha|searxng|tavily` 配置切换；以后加源只需新增一个
+    类并在 `search_service_from_env` 里注册。
   · 稳定 & 安全：
         - 搜索/抓取硬超时（默认 8s）；失败/超时/限流返回中文错误，不编结果；
         - 内存 LRU + TTL 缓存（默认 10 分钟、最多 64 条），省额度也提速；
@@ -32,6 +33,7 @@ import json
 import os
 import re
 import socket
+import ssl
 import threading
 import time
 import urllib.error
@@ -59,6 +61,7 @@ DEFAULT_COUNT = 5
 DEFAULT_CACHE_TTL = 600
 DEFAULT_SEARXNG_URL = "http://127.0.0.1:8080"
 DEFAULT_TAVILY_URL = "https://api.tavily.com"
+DEFAULT_BOCHA_URL = "https://api.bocha.cn"
 DEFAULT_SEARCH_KEY_ENV = "CC_SEARCH_API_KEY"
 
 USER_AGENT = "bit-agent/2.0 (+web_search)"
@@ -149,6 +152,32 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def _build_ssl_context():
+    """优先用 certifi 的根证书包（Windows 上默认 CA 可能不全）；没有就 None（走默认）。"""
+    try:
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
+    except Exception:                          # noqa: BLE001 - certifi 是可选依赖
+        return None
+
+
+_SSL_CONTEXT = _build_ssl_context()
+
+
+def _open_url(req, timeout, follow_redirects):
+    """按是否跟随重定向打开请求；HTTPS 用统一的 SSL 上下文。"""
+    if follow_redirects:
+        if _SSL_CONTEXT is not None:
+            return urllib.request.urlopen(
+                req, timeout=timeout, context=_SSL_CONTEXT)
+        return urllib.request.urlopen(req, timeout=timeout)
+    handlers = [_NoRedirect()]
+    if _SSL_CONTEXT is not None:
+        handlers.append(urllib.request.HTTPSHandler(context=_SSL_CONTEXT))
+    opener = urllib.request.build_opener(*handlers)
+    return opener.open(req, timeout=timeout)
+
+
 def _read_capped(resp, max_bytes, deadline):
     """按块读到 max_bytes+1 字节（多读 1 字节用来判断是否超限），超时即停。"""
     chunks = []
@@ -188,11 +217,7 @@ def _http_request(method, url, headers=None, body=None, timeout=DEFAULT_TIMEOUT,
                                  method=method.upper())
     deadline = time.time() + max(1, float(timeout))
     try:
-        if follow_redirects:
-            resp = urllib.request.urlopen(req, timeout=timeout)
-        else:
-            opener = urllib.request.build_opener(_NoRedirect())
-            resp = opener.open(req, timeout=timeout)
+        resp = _open_url(req, timeout, follow_redirects)
         try:
             status = int(getattr(resp, "status", 200) or 200)
             raw_headers = {}
@@ -410,6 +435,126 @@ class TavilyProvider(SearchProvider):
         if not isinstance(data, dict) or not isinstance(data.get("results"), list):
             raise WebSearchError("Tavily 返回格式异常（缺少 results 列表）")
         return _normalize_results(data["results"], n)
+
+
+class BochaProvider(SearchProvider):
+    """博查 Web Search API（中文结果友好，需要 API Key）。
+
+    接口：`POST https://api.bocha.cn/v1/web-search`（Bearer 鉴权）。
+    结果在 `data.webPages.value[]`（`name` / `url` / `snippet` / `summary`）；
+    业务错误可能以 HTTP 200 + `code != 200` 返回，需要单独判。
+    """
+
+    name = "bocha"
+
+    def __init__(self, api_key="", api_key_env_name=DEFAULT_SEARCH_KEY_ENV,
+                 base_url=DEFAULT_BOCHA_URL, timeout=DEFAULT_TIMEOUT,
+                 http_fn=None, freshness="noLimit"):
+        self.api_key = api_key or ""
+        self.api_key_env_name = api_key_env_name or DEFAULT_SEARCH_KEY_ENV
+        self.base_url = (base_url or DEFAULT_BOCHA_URL).rstrip("/")
+        self.timeout = max(1, int(timeout))
+        self.freshness = freshness or "noLimit"
+        self._http = http_fn or _http_request
+
+    def search(self, query, count=DEFAULT_COUNT):
+        if not self.api_key:
+            raise WebSearchError(
+                f"博查缺少 API Key：请在 .env 设置 `{self.api_key_env_name}`")
+        n = max(1, min(int(count), MAX_SEARCH_COUNT))
+        url = _join_url(self.base_url, "/v1/web-search")
+        payload = {
+            "query": query,
+            "count": n,
+            "summary": True,
+            "freshness": self.freshness,
+        }
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        headers = {
+            "Content-Type": "application/json",
+            "Authorization": "Bearer " + self.api_key,
+            "User-Agent": USER_AGENT,
+        }
+        try:
+            status, _hdrs, raw = self._http(
+                "POST", url, headers, body, self.timeout,
+                MAX_SEARCH_RESPONSE_BYTES)
+        except TimeoutError:
+            raise WebSearchError(f"博查搜索超时（{self.timeout}s）")
+        except HttpError as e:
+            raise WebSearchError(self._error_message(
+                e.status, e.body))
+        except Exception as e:                 # noqa: BLE001
+            raise WebSearchError(_redact(f"博查请求失败：{e}", self.api_key))
+        if status != 200:
+            raise WebSearchError(self._error_message(
+                status, raw[:300].decode("utf-8", "replace")))
+        try:
+            data = json.loads(raw.decode("utf-8", "replace"))
+        except Exception:                      # noqa: BLE001
+            raise WebSearchError("博查返回无法解析（不是 JSON）")
+        if not isinstance(data, dict):
+            raise WebSearchError("博查返回格式异常")
+        code = data.get("code")
+        if code is not None and str(code) != "200":
+            try:
+                code_int = int(str(code))
+            except ValueError:
+                code_int = 0
+            msg = _redact(_clean_field(
+                data.get("message") or data.get("msg") or "", 160),
+                self.api_key)
+            raise WebSearchError(self._code_error_message(code_int, msg))
+        result = data.get("data")
+        if not isinstance(result, dict):
+            raise WebSearchError("博查返回格式异常（缺少 data）")
+        webpages = result.get("webPages")
+        if webpages is None:
+            return []
+        if not isinstance(webpages, dict) or not isinstance(
+                webpages.get("value"), list):
+            raise WebSearchError("博查返回格式异常（缺少 webPages.value）")
+        items = []
+        for it in webpages["value"]:
+            if not isinstance(it, dict):
+                continue
+            items.append({
+                "title": it.get("name") or "",
+                "url": it.get("url") or "",
+                "snippet": it.get("summary") or it.get("snippet") or "",
+            })
+        return _normalize_results(items, n)
+
+    def _code_error_message(self, code, detail=""):
+        if code == 401:
+            msg = "博查鉴权失败（code 401）：检查 API Key 是否正确"
+        elif code == 403:
+            msg = ("博查额度不足（code 403）：请到 open.bocha.cn 领取免费资源包"
+                   "或充值")
+        elif code == 429:
+            msg = "博查限流（code 429），请稍后重试"
+        elif code == 400:
+            msg = "博查请求被拒绝（code 400）"
+        else:
+            msg = f"博查返回错误（code {code}）"
+        return _redact(f"{msg}：{detail}" if detail else msg, self.api_key)
+
+    def _error_message(self, status, body=""):
+        detail = _redact(_clean_field(body, 160), self.api_key)
+        if status == 401:
+            msg = "博查鉴权失败（HTTP 401）：检查 API Key 是否正确"
+        elif status == 403:
+            msg = ("博查额度不足（HTTP 403）：请到 open.bocha.cn 领取免费资源包"
+                   "或充值")
+        elif status == 429:
+            msg = "博查限流（HTTP 429），请稍后重试"
+        elif status == 400:
+            msg = "博查请求被拒绝（HTTP 400）"
+        elif status >= 500:
+            msg = f"博查服务端错误（HTTP {status}）"
+        else:
+            msg = f"博查返回 HTTP {status}"
+        return f"{msg}：{detail}" if detail else msg
 
 
 # —— 缓存（内存 LRU + TTL）——
@@ -775,8 +920,9 @@ def search_service_from_env(get, get_int, get_bool=None, env=None):
 
     配置项：
         CC_WEB_SEARCH=1              （默认开；设 0 可显式关闭）
-        CC_SEARCH_PROVIDER=searxng|tavily
-        CC_SEARCH_BASE_URL=          覆盖搜索源地址（SearXNG 默认 http://127.0.0.1:8080；
+        CC_SEARCH_PROVIDER=bocha|searxng|tavily
+        CC_SEARCH_BASE_URL=          覆盖搜索源地址（博查默认 https://api.bocha.cn；
+                                     SearXNG 默认 http://127.0.0.1:8080；
                                      Tavily 默认 https://api.tavily.com）
         CC_SEARCH_API_KEY_ENV=CC_SEARCH_API_KEY  （只存环境变量名，不存明文 key）
         CC_SEARCH_TIMEOUT=8
@@ -814,9 +960,15 @@ def search_service_from_env(get, get_int, get_bool=None, env=None):
         provider = TavilyProvider(
             api_key=env_get(key_env), api_key_env_name=key_env,
             base_url=base_url or DEFAULT_TAVILY_URL, timeout=timeout)
+    elif provider_name == "bocha":
+        key_env = (get("CC_SEARCH_API_KEY_ENV", DEFAULT_SEARCH_KEY_ENV)
+                   or DEFAULT_SEARCH_KEY_ENV).strip()
+        provider = BochaProvider(
+            api_key=env_get(key_env), api_key_env_name=key_env,
+            base_url=base_url or DEFAULT_BOCHA_URL, timeout=timeout)
     else:
-        log.error("[web] 未知 CC_SEARCH_PROVIDER=%r（可用：searxng / tavily）"
-                  "⇒ 联网搜索未启用", provider_name)
+        log.error("[web] 未知 CC_SEARCH_PROVIDER=%r（可用：bocha / searxng / "
+                  "tavily）⇒ 联网搜索未启用", provider_name)
         return None
     return WebSearchService(
         provider, timeout=timeout, default_count=count,
