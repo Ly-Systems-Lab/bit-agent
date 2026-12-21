@@ -47,14 +47,14 @@ class OllamaRunner(EdgeRunner):
                  num_ctx=8192, num_predict=512, timeout=600,
                  mqtt_ack_timeout=30, shared=None, summary=False,
                  persona_fn=None, tools=None, memory_fn=None, remember_fn=None,
-                 web_fn=None, mqtt_user="", mqtt_password="",
+                 web_fn=None, rag_fn=None, mqtt_user="", mqtt_password="",
                  mqtt_ca="", mqtt_cert="", mqtt_key=""):
         super().__init__(
             model=model, mqtt_host=mqtt_host, mqtt_port=mqtt_port,
             num_ctx=num_ctx, num_predict=num_predict, timeout=timeout,
             mqtt_ack_timeout=mqtt_ack_timeout, shared=shared, tools=tools,
             summary=summary, persona_fn=persona_fn, memory_fn=memory_fn,
-            remember_fn=remember_fn, web_fn=web_fn,
+            remember_fn=remember_fn, web_fn=web_fn, rag_fn=rag_fn,
             mqtt_user=mqtt_user, mqtt_password=mqtt_password,
             mqtt_ca=mqtt_ca, mqtt_cert=mqtt_cert, mqtt_key=mqtt_key)
         self.base_url = base_url.rstrip("/")
@@ -68,9 +68,10 @@ class OllamaRunner(EdgeRunner):
             shared=self._shared, summary=self.summary_enabled,
             persona_fn=self._persona_fn, tools=self.tools,
             memory_fn=self._memory_fn, remember_fn=self._remember_fn,
-            web_fn=self._web_fn, mqtt_user=self.mqtt_user,
-            mqtt_password=self.mqtt_password, mqtt_ca=self.mqtt_ca,
-            mqtt_cert=self.mqtt_cert, mqtt_key=self.mqtt_key)
+            web_fn=self._web_fn, rag_fn=self._rag_fn,
+            mqtt_user=self.mqtt_user, mqtt_password=self.mqtt_password,
+            mqtt_ca=self.mqtt_ca, mqtt_cert=self.mqtt_cert,
+            mqtt_key=self.mqtt_key)
 
     def live_model(self):
         return self.model or "(Ollama 默认)"

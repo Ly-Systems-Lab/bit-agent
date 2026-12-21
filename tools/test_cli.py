@@ -133,13 +133,15 @@ def test_build_edge_agent():
               edge.persona_manager.current_id() == "default")
         check("长期记忆为空", edge.memory_manager.count() == 0)
         check("联网搜索默认不启用", edge.web_service is None)
+        check("外置记忆默认不启用", edge.ragbox_service is None)
         check("runner 是 EdgeAgentRunner",
               isinstance(edge.runner, EdgeAgentRunner))
         check("runner 拿到同一组 manager",
               edge.runner.manager is edge.model_manager
               and edge.runner.persona_manager is edge.persona_manager
               and edge.runner.memory_manager is edge.memory_manager
-              and edge.runner.web_service is edge.web_service)
+              and edge.runner.web_service is edge.web_service
+              and edge.runner.ragbox_service is edge.ragbox_service)
         check("默认 data 路径落在 root 下",
               edge.model_manager.path == os.path.join(tmp, "data",
                                                       "agent_models.json")
@@ -226,6 +228,20 @@ def test_build_edge_agent():
                 "CC_SEARCH_PROVIDER": "searxng", "CC_WEB_SEARCH": "0"})
             check("CC_WEB_SEARCH=0 ⇒ 显式关闭",
                   edge6.web_service is None)
+
+            # 外置记忆（RAGBox）
+            edge7 = make_edge(tmp5, {
+                "CC_RAGBOX_BIN": "C:/RAGBox/bin/ragbox.py"})
+            check("配置 CC_RAGBOX_BIN ⇒ ragbox_service 启用",
+                  edge7.ragbox_service is not None
+                  and edge7.ragbox_service.python == "python")
+            check("runner 拿到同一个 ragbox_service",
+                  edge7.runner.ragbox_service is edge7.ragbox_service)
+            edge8 = make_edge(tmp5, {
+                "CC_RAGBOX_BIN": "C:/RAGBox/bin/ragbox.py",
+                "CC_RAGBOX": "0"})
+            check("CC_RAGBOX=0 ⇒ 显式关闭",
+                  edge8.ragbox_service is None)
         finally:
             shutil.rmtree(tmp5, ignore_errors=True)
     finally:
@@ -337,6 +353,7 @@ def test_cli_commands():
         check("/status 包含关键项",
               all(k in t for k in ("模型：local", "人格：default",
                                    "长期记忆：0 条", "联网搜索：未启用",
+                                   "外置记忆：未启用",
                                    "MQTT 127.0.0.1:1883",
                                    "工具：device_control / remember",
                                    f"会话：{sess.session_id}")))
@@ -366,6 +383,21 @@ def test_cli_commands():
                   and "web_search / web_fetch" in t)
         finally:
             shutil.rmtree(tmp2, ignore_errors=True)
+
+        # 外置记忆启用时的 /status
+        tmp3 = tempfile.mkdtemp(prefix="bt_cli_cmd3_")
+        try:
+            edge3 = make_edge(tmp3, {
+                "CC_RAGBOX_BIN": "C:/RAGBox/bin/ragbox.py"})
+            edge3.runner = FakeRunner()
+            s3 = cli.CliSession(edge3, session_id="s3", out=io.StringIO(),
+                                err=io.StringIO())
+            t, _ = s3.handle_line("/status")
+            check("外置记忆启用后 /status 与工具列表更新",
+                  "外置记忆：已启用" in t
+                  and "ragbox_locate / ragbox_chunk" in t)
+        finally:
+            shutil.rmtree(tmp3, ignore_errors=True)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

@@ -68,6 +68,13 @@ CC_OLLAMA_NUM_PREDICT=512
 # CC_WEB_FETCH_MAX_TOKENS=1200
 # CC_WEB_ALLOW_HOSTS=
 
+# 可选：外置记忆（RAGBox，默认不启用；配置 CC_RAGBOX_BIN 后暴露 ragbox_locate / ragbox_chunk）
+# 检索层级（普通检索 / 挑选 / 重排）由 RAGBox 自己的 .env 自动决定
+# CC_RAGBOX=1
+# CC_RAGBOX_BIN=
+# CC_RAGBOX_PYTHON=python
+# CC_RAGBOX_TIMEOUT=20
+
 # 云端副线参考（OpenAI 兼容）：智谱 https://open.bigmodel.cn/api/paas/v4 + glm-4-flash；
 # 百炼 https://dashscope.aliyuncs.com/compatible-mode/v1 + qwen；混元 Lite 已停服。
 

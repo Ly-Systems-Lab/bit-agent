@@ -97,13 +97,15 @@ def test_trim():
 def test_runner_uses_budget():
     print("\n== OllamaRunner._trim_history 走预算器 ==")
     from core.harness_ollama import OllamaRunner
-    r = OllamaRunner(num_ctx=2000, num_predict=200)
+    # 窗口需容得下「硬规则 + 工具 schema + 最后一轮」（硬规则含外置记忆段后
+    # base ≈ 1625 tokens，2000 窗口的预算 1544 已装不下）
+    r = OllamaRunner(num_ctx=2400, num_predict=200)
     hist = [{"role": "user", "content": "问" * 250},
             {"role": "assistant", "content": "答" * 250},
             {"role": "user", "content": "最后一句"}]
     r._trim_history(hist)
     check("last_trim 有统计", isinstance(r.last_trim, dict)
-          and r.last_trim.get("budget") == compute_budget(2000, 200),
+          and r.last_trim.get("budget") == compute_budget(2400, 200),
           str(r.last_trim))
     check("工具 schema 被计入（预算比旧公式更紧）",
           r.last_trim["used"] <= r.last_trim["budget"]

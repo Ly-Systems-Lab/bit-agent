@@ -20,6 +20,7 @@ from core.harness_caps import HarnessCaps
 from core.harness_edge import REMEMBER_TOOL, TOOLS, new_shared
 from core.harness_ollama import OllamaRunner
 from core.harness_openai import OpenAiRunner
+from core.ragbox_memory import RAGBOX_TOOLS
 from core.web_search import WEB_TOOLS
 
 
@@ -38,6 +39,7 @@ class EdgeAgentRunner:
     def __init__(self, manager, mqtt_host="127.0.0.1", mqtt_port=1883,
                  mqtt_ack_timeout=30, timeout=600, shared=None, env=None,
                  persona_manager=None, memory_manager=None, web_service=None,
+                 ragbox_service=None,
                  mqtt_user="", mqtt_password="", mqtt_ca="",
                  mqtt_cert="", mqtt_key=""):
         self.manager = manager
@@ -47,6 +49,8 @@ class EdgeAgentRunner:
         self.memory_manager = memory_manager
         # 联网搜索层（v2 第四层）：None = 未配置搜索源（不暴露 web_search/web_fetch）
         self.web_service = web_service
+        # 外置记忆层（v2）：None = 未配置 RAGBox（不暴露 ragbox_locate/ragbox_chunk）
+        self.ragbox_service = ragbox_service
         self.mqtt_host = mqtt_host
         self.mqtt_port = int(mqtt_port)
         self.mqtt_ack_timeout = int(mqtt_ack_timeout)
@@ -95,6 +99,7 @@ class EdgeAgentRunner:
             timeout=self.timeout, shared=self._shared, env=self._env,
             persona_manager=self.persona_manager,
             memory_manager=self.memory_manager, web_service=self.web_service,
+            ragbox_service=self.ragbox_service,
             mqtt_user=self.mqtt_user, mqtt_password=self.mqtt_password,
             mqtt_ca=self.mqtt_ca, mqtt_cert=self.mqtt_cert,
             mqtt_key=self.mqtt_key)
@@ -146,7 +151,7 @@ class EdgeAgentRunner:
             stream_events=False,
             interrupt=True,
             resume=True,
-            why_approval="比特 Agent 工具集固定（仅设备控制/长期记忆/联网搜索），无 shell/文件，无 HITL 审批循环",
+            why_approval="比特 Agent 工具集固定（仅设备控制/长期记忆/联网搜索/外置记忆），无 shell/文件，无 HITL 审批循环",
             why_token="比特 Agent 无执行端令牌拦截点",
             why_action_log="比特 Agent 无逐动作证据流",
         )
@@ -163,7 +168,7 @@ class EdgeAgentRunner:
     def _build_inner(self, profile):
         persona_fn = (self.persona_manager.current_prompt
                       if self.persona_manager is not None else None)
-        memory_fn = remember_fn = web_fn = None
+        memory_fn = remember_fn = web_fn = rag_fn = None
         extra_tools = []
         if self.memory_manager is not None:
             memory_fn = self.memory_manager.recall_text
@@ -172,6 +177,9 @@ class EdgeAgentRunner:
         if self.web_service is not None:
             web_fn = self.web_service.run_tool
             extra_tools.extend(WEB_TOOLS)
+        if self.ragbox_service is not None:
+            rag_fn = self.ragbox_service.run_tool
+            extra_tools.extend(RAGBOX_TOOLS)
         tools = (TOOLS + extra_tools) if extra_tools else None
         common = dict(
             mqtt_host=self.mqtt_host, mqtt_port=self.mqtt_port,
@@ -180,6 +188,7 @@ class EdgeAgentRunner:
             shared=self._shared, summary=getattr(profile, "summary", False),
             persona_fn=persona_fn, tools=tools,
             memory_fn=memory_fn, remember_fn=remember_fn, web_fn=web_fn,
+            rag_fn=rag_fn,
             mqtt_user=self.mqtt_user, mqtt_password=self.mqtt_password,
             mqtt_ca=self.mqtt_ca, mqtt_cert=self.mqtt_cert,
             mqtt_key=self.mqtt_key)

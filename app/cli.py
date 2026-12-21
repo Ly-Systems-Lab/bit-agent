@@ -4,8 +4,9 @@
 
 **定位**：与 `app/bridge.py`（企微 / 飞书 / Slack 入口）并列的第二种「薄入口」。
 两者通过 `core/edge_app.py` 装配出**同一套**比特 Agent 核心：模型档案（本地
-Ollama 主线 + 云端 OpenAI 兼容副线）、人格、长期记忆、联网搜索、
-`EdgeAgentRunner`（工具固定为 device_control（P4/曼波小车/平衡小车）+ remember + web_search/web_fetch）。
+Ollama 主线 + 云端 OpenAI 兼容副线）、人格、长期记忆、联网搜索、外置记忆（RAGBox）、
+`EdgeAgentRunner`（工具固定为 device_control（P4/曼波小车/平衡小车）+ remember + web_search/web_fetch
++ ragbox_locate/ragbox_chunk）。
 原生能力随时可被 AO 控制面接上（桥的 `/model` `/persona` `/memory` 与这里
 调用的是同一套 manager.command）。
 
@@ -47,12 +48,13 @@ HELP_TEXT = """\
   /persona [编号|名字|set <文本>|reset] 查看 / 切换人格（默认 / 温柔 / 自定义）
   /memory [add|forget|search|clear ...] 查看 / 管理长期记忆
   /new                                 开新会话（清空当前对话上下文；人格 / 记忆 / 模型档案保留）
-  /status                              查看当前模型 / 人格 / 记忆 / 联网搜索 / 设备总线状态
+  /status                              查看当前模型 / 人格 / 记忆 / 联网搜索 / 外置记忆 / 设备总线状态
   /stop                                提示：运行中按 Ctrl+C 中断在途请求
   /quit  或  /exit                     退出
 
 其余文字作为对话发给模型；工具固定为 device_control（P4/曼波小车/平衡小车）+ remember（长期记忆）
-+ web_search / web_fetch（联网搜索，配置搜索源后才启用）。"""
++ web_search / web_fetch（联网搜索，配置搜索源后才启用）
++ ragbox_locate / ragbox_chunk（外置记忆，配置 CC_RAGBOX_BIN 后才启用）。"""
 
 
 def _new_session_id():
@@ -152,12 +154,20 @@ class CliSession:
                         f"缓存 {ws.cache_ttl}s")
         else:
             web_line = "联网搜索：未启用（CC_SEARCH_PROVIDER 为空或 CC_WEB_SEARCH=0）"
+        rs = getattr(e, "ragbox_service", None)
+        if rs is not None:
+            rag_line = (f"外置记忆：已启用 · {rs.bin_path} · "
+                        f"超时 {rs.timeout}s")
+        else:
+            rag_line = "外置记忆：未启用（CC_RAGBOX_BIN 为空或 CC_RAGBOX=0）"
         r = e.runner
         tools = ["device_control"]
         if e.memory_manager is not None:
             tools.append("remember")
         if ws is not None:
             tools.extend(["web_search", "web_fetch"])
+        if rs is not None:
+            tools.extend(["ragbox_locate", "ragbox_chunk"])
         tls_on = bool(getattr(r, "mqtt_ca", "") or getattr(r, "mqtt_cert", "")
                       or getattr(r, "mqtt_key", ""))
         sec = "TLS 双向证书" if tls_on else "明文"
@@ -167,7 +177,8 @@ class CliSession:
                     f"{getattr(r, 'mqtt_port', '?')}（{sec}，"
                     f"ack 超时 {getattr(r, 'mqtt_ack_timeout', '?')}s）")
         return "\n".join([
-            model_line, usage_line, persona_line, memory_line, web_line, bus_line,
+            model_line, usage_line, persona_line, memory_line, web_line,
+            rag_line, bus_line,
             "工具：" + " / ".join(tools),
             f"会话：{self.session_id}",
         ])

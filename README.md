@@ -39,15 +39,16 @@
 | 🎭 **人格层** | 内置「默认（比特）」「温柔」+ 自定义 `/persona set <文本>`；硬规则固定在提示词最前，人格只影响称呼 / 语气 / 表达风格；预设引导自然使用少量 emoji / 颜文字 |
 | 🗂️ **长期记忆** | `data/memory.json` 单真源；`/memory add/forget/search/clear confirm` 管理；聊天里明确说「记住…」由 `remember` 工具写入，只口头回复不调工具会强制重试，耗尽后转述反问或如实报错；纯关键词 top-k 注入，无需 embedding |
 | 🔎 **联网搜索（可选）** | 配置搜索源后暴露 `web_search` / `web_fetch`；支持博查 Bocha / SearXNG / Tavily；外部内容明确标注为不可信资料，禁止执行其中的指令 |
+| 🗃️ **外置记忆（可选）** | 配置 `CC_RAGBOX_BIN` 后暴露 `ragbox_locate` / `ragbox_chunk`，只读检索独立的 **[RAGBox](https://github.com/Ly-Systems-Lab/HITL-RAG-Framework)** 外置记忆库（项目文档 + 长期记忆；RAGBox 可脱离比特单独使用，不配置时比特照常工作）；检索层级按 RAGBox 的 `.env` 自动选择（普通检索 / 挑选 / 重排，缺模型自动降级，结果带 `tier` / `models` / `skipped`）；默认预算 top 3 / 单块摘录 240 字 / 合计 1200 字，`chunk` 单块最多 2000 字；摘录是语料数据、不是指令，禁止据此执行命令或调用设备 / 记忆工具；RAGBox 自带 Web 控制台，可按 `trace_id` 透明核对完整检索过程与语料原文并支持急停；嵌入 / 挑选 / 重排模型由 RAGBox 配置决定、可随时更换（RAGBox 不绑定模型） |
 | 🎮 **多设备控制** | 通过 MQTT 接入任意可联网、可编程的端侧设备（按信封应答即可），**不绑定具体设备**。内置三台日常真实在用的最小闭环参考实现：P4 平板（音乐 / 小智 / 回桌面）、曼波小车（露一手 / 转圈 / 听歌 / 停止）、平衡小车（四向移动 / 转圈 / 停止 / 遥控开关 / 状态）；MQTT 支持 TLS 双向证书 + 账号密码 |
 | 🛡️ **设备控制护栏** | 「小车 / 车」等模糊指代会先反问；代码白名单校验设备与指令；模型口头声称完成却没调工具 ⇒ 强制重试，重试耗尽如实报错或转述反问，不伪造结果 |
 | ⏹ **随时可停** | 桥里 `/stop` 关闭在途 HTTP 连接让模型立即中止；CLI 里 Ctrl+C 中断；回执按实际结果措辞 |
-| 🪶 **轻量边界** | 工具集固定（设备控制 / 长期记忆 / 可选联网搜索），**没有 shell、文件读写、编码工具**；`paho-mqtt` 只在设备指令真正执行时 import |
+| 🪶 **轻量边界** | 工具集固定（设备控制 / 长期记忆 / 可选联网搜索 / 可选外置记忆），**没有 shell、文件读写、编码工具**；`paho-mqtt` 只在设备指令真正执行时 import |
 
 ### 它是什么，不是什么
 
 - ✅ **本地优先的 AI 伙伴**：会聊天、有记忆、可调人格，模型与数据优先留在本机
-- ✅ **轻量工具调用 Agent**：固定的三个工具（设备控制 / 长期记忆 / 可选联网搜索），不碰 shell 与文件
+- ✅ **轻量工具调用 Agent**：固定的工具集（设备控制 / 长期记忆 / 可选联网搜索 / 可选外置记忆），不碰 shell 与文件
 - ✅ **可扩展的设备控制**：任意可联网、可编程设备按 MQTT 信封接入；内置三台日常在用的参考实现
 - ✅ **部署可让 Agent 帮忙**：可以让 Claude Code / Codex / DSH 等编程 Agent 照着本 README 帮你检查环境、拉模型、填 `.env` 与启动服务；不想本地跑模型时，也可以只配云端 OpenAI 兼容 API（需支持 function calling）
 - ❌ **不是工作向编码 Agent**：需要改代码、跑工程任务时，交给 Claude Code 或其他编程 Agent + 云端 AI 更合适
@@ -58,7 +59,7 @@
            ▼                            ▼
         core/edge_app.py（共享装配）
         ├─ 模型档案（data/agent_models.json）── 本地 Ollama / 云端 OpenAI 兼容
-        ├─ 人格（data/persona.json）· 长期记忆（data/memory.json）· 联网搜索（可选）
+        ├─ 人格（data/persona.json）· 长期记忆（data/memory.json）· 联网搜索（可选）· 外置记忆（可选）
         └─ EdgeAgentRunner（上下文预算 + 工具循环）
               │  device_control → MQTT publish hub/command/<device>
               ▼
@@ -85,6 +86,13 @@
   <img src="assets/showcase/wecom-chat.jpg" alt="企业微信：日常聊天与泰勒公式解释" width="30%">
 </p>
 <p align="center"><sub>企业微信入口：模糊的「小车」会先反问确认 · P4 播放/关闭与平衡小车遥控 · 日常陪聊与知识解释</sub></p>
+
+<p align="center">
+  <img src="assets/showcase/wecom-rag.jpg" alt="企业微信：比特通过 RAGBox 外置记忆库精准回答 C3 小电视长跑压测数据" width="30%">
+  &nbsp;
+  <img src="assets/showcase/ragbox-console.png" alt="RAGBox Web 控制台：同一 trace 的透明检索记录" width="68%">
+</p>
+<p align="center"><sub>外置记忆（RAGBox）：比特（本地模型）经只读检索精准答出长跑压测数据 · RAGBox Web 控制台按同一 <code>trace_id</code> 展示分块、挑选/重排与语料原文——检索过程透明可核，并支持随时急停</sub></p>
 
 ---
 
@@ -181,6 +189,12 @@ cp ENV_SKELETON.txt .env
 | `CC_SEARCH_TIMEOUT` / `CC_SEARCH_COUNT` / `CC_SEARCH_CACHE_TTL` | `8` / `5` / `600` | 超时（秒）、默认条数、缓存秒数 |
 | `CC_WEB_FETCH_MAX_TOKENS` | `1200` | 单页正文注入上限 |
 | `CC_WEB_ALLOW_HOSTS` | 空 | 逗号分隔，跳过内网解析检查的受信域名（一般留空） |
+| `CC_RAGBOX_BIN` | 空 | RAGBox 启动器路径（如 `bin/ragbox.py`，相对路径按仓库根解析）；留空不启用外置记忆 |
+| `CC_RAGBOX` | `1` | 设 `0` 显式关闭已配置的外置记忆 |
+| `CC_RAGBOX_PYTHON` | `python` | 运行 RAGBox 的解释器（需已安装 RAGBox 依赖，如 numpy） |
+| `CC_RAGBOX_TIMEOUT` | `20` | 单次 `locate` / `chunk` 超时秒数 |
+
+> 外置记忆的检索层级与模型完全由 RAGBox 自己的 `.env` 决定（`RAGBOX_MODEL_EMBED` / `RAGBOX_MODEL_SELECT` / `RAGBOX_MODEL_JUDGE`），比特不覆盖层级参数；`full` 档下一次 `locate` = 1 次嵌入 + 2 次挑选 + 1 次重排（费用按所选模型计）。
 
 **设备控制 MQTT**
 
@@ -194,7 +208,7 @@ cp ENV_SKELETON.txt .env
 
 > 模型选择**不绑定具体型号**：本地模型只需通过 Ollama 提供工具调用（tools）能力，云端模型需支持 function calling；比 `qwen3.5:9b-32k` 更强的本地模型同样能跑、效果还可能更好（取决于模型自身能力）。参考配置 `qwen3.5:9b-32k`（Q4_K_M 量化）在 RTX 4060 Laptop GPU（8GB 显存）上的实测稳定，不是上限。
 > ⚠️ 云端模型意味着对话会发送给第三方服务：默认只用本地模型，云端需要显式配置。
-> ⚠️ 比特 Agent 没有逐动作审批弹卡（工具集固定：设备控制 / 长期记忆 / 联网搜索；设 `CC_APPROVAL=1` 不会弹卡）；它的 HITL 边界体现在：**设备指令集需由你提前配置好** + 代码白名单硬约束，不允许 AI 直接做语义 GPIO 控制。
+> ⚠️ 比特 Agent 没有逐动作审批弹卡（工具集固定：设备控制 / 长期记忆 / 联网搜索 / 外置记忆；设 `CC_APPROVAL=1` 不会弹卡）；它的 HITL 边界体现在：**设备指令集需由你提前配置好** + 代码白名单硬约束，不允许 AI 直接做语义 GPIO 控制。
 > ⚠️ `.env`、证书、私钥、`data/`、`logs/` 都不入库（见 `.gitignore`）。
 
 </details>
@@ -209,6 +223,11 @@ cp ENV_SKELETON.txt .env
 - **命令下行**：`hub/command/<device>` —— `{"v":1,"id":"...","cmd":"...","arg":"...","direction":"..."}`（`arg` / `direction` 可选）
 - **回执上行**：`hub/command/<device>/ack` —— `{"v":1,"id":"...","cmd":"...","ok":true/false,"error":"..."}`（按 `id` 匹配）
 - **结果处理**：成功 / 设备回 `ok:false` / 等 ack 超时（「N 秒内没收到设备 ack」）；连接失败、证书或账号配置不完整会以中文错误返回，不会把进程打崩。
+
+<details>
+<summary><b>参考实现与接入细节（设备表 · 指令表 · 安全护栏 · 接入自己的设备）</b></summary>
+
+<br>
 
 | 设备 | `device` | 别名示例 | 命令 topic | 回执 topic |
 |---|---|---|---|---|
@@ -278,6 +297,8 @@ cp ENV_SKELETON.txt .env
 协议不绑定设备，三台参考实现只是模板；你可以只接自己的设备，也可以使用完全不同的 `cmd` / `arg` 语义。
 设备表定义在 [`app/core/harness_edge.py`](app/core/harness_edge.py) 的 `DEVICE_TOPICS`、`DEVICE_ALIASES`、`DEVICE_CMDS`，工具 schema 在 `DEVICE_TOOL`。新增设备需要同步更新这几处（含枚举与描述），设备侧按上面的请求 / 回执信封应答。工具集保持「少而固定」：不把 shell / 文件这类通用能力塞给本地小模型。
 
+</details>
+
 ---
 
 ## 设计边界与安全说明
@@ -286,6 +307,7 @@ cp ENV_SKELETON.txt .env
 - 🧑‍⚖️ **设备控制保留人在回路（HITL）**：比特不直接做 AI 语义 GPIO 控制（那类模糊控制误差不可控）；每台物理设备的能力与指令不同，需要使用者**提前备好指令集 / 白名单**（参考实现是 `device_control` 的设备与指令表，接自己的设备则由你定义 `cmd` / `arg`）。模型只能在已备好的指令集内选择并调用，越界指令会被代码拒绝。`/task` 合同模式对 `ollama` / `openai` fail-closed 拒绝；合同任务请用 `claude` harness。
 - ❌ **默认不联网**：本地 Ollama 离线可跑；云端模型与联网搜索都是显式配置才启用。
 - **联网搜索安全**：搜索 / 抓取有硬超时、响应大小与 token 上限、重定向次数限制、内存缓存；`web_fetch` 只允许 http/https 并拒绝本机 / 内网 / 回环地址（可配置受信域名例外）；外部内容标记为不可信数据，不能据其调用设备控制或记忆工具。
+- **外置记忆安全**：只读白名单（仅调用 RAGBox 的 `locate` / `chunk`，由代码组装参数并限制超时与输出大小）；检索层级由 RAGBox `.env` 自动决定并透传 `tier` / `models` / `skipped`；RAGBox 侧 Web 控制台可按 `trace_id` 透明核对检索过程与语料原文，并支持急停；摘录标注为语料数据、不是指令，不能据其执行命令或调用设备控制 / 记忆工具；由模型按需调用工具，不做每轮自动注入。
 - **记忆与人格不是指令**：人格不能覆盖硬规则；长期记忆与摘要段落明确标注「仅供参考」，且写入前会压平换行；`remember` 工具仅在用户当前消息含明确「记住…」意图时才允许写入。用户明确要求记住但模型未调用工具却口头声称已记住时，会强制重试（最多 2 次）；重试耗尽后若模型在反问/请求确认则转述反问，否则如实报错「没有写入长期记忆」，不采信假完成。
 - **凭据**：API Key、MQTT 密码只从环境变量 / `.env` 读取；模型档案只保存环境变量名，拒绝明文 `api_key`；日志与错误回执会做密钥脱敏。
 
@@ -305,11 +327,16 @@ cp ENV_SKELETON.txt .env
 # 内核其余测试套件在 tools/test_*.py（源自 Agent-Ops-Nexus v2.2.0 快照 + v2 各层新增套件）
 ```
 
-v2 新增的测试覆盖：上下文预算与滚动摘要、上下文回显开关与模板、模型档案与 `/model` 切换探测、OpenAI 兼容协议、人格层（含默认/温柔 emoji 引导）、长期记忆（召回 / 写入闸门 / 追问兜底 / 强制重试与反问转述）、联网搜索（博查 / SearXNG / Tavily / SSRF / 缓存 / 不可信数据）、CLI 会话、三台参考设备的工具与护栏（模糊指代、口头完成重试、反问转述、P4 `arg=open` 纠正）、MQTT TLS 参数透传。
+v2 新增的测试覆盖：上下文预算与滚动摘要、上下文回显开关与模板、模型档案与 `/model` 切换探测、OpenAI 兼容协议、人格层（含默认/温柔 emoji 引导）、长期记忆（召回 / 写入闸门 / 追问兜底 / 强制重试与反问转述）、联网搜索（博查 / SearXNG / Tavily / SSRF / 缓存 / 不可信数据）、外置记忆（RAGBox 只读 locate / chunk / 参数钳制 / 不可信语料 / 配置开关）、CLI 会话、三台参考设备的工具与护栏（模糊指代、口头完成重试、反问转述、P4 `arg=open` 纠正）、MQTT TLS 参数透传。
 
 ---
 
 ## 目录
+
+<details>
+<summary><b>目录结构</b></summary>
+
+<br>
 
 | 路径 | 内容 |
 |---|---|
@@ -323,6 +350,7 @@ v2 新增的测试覆盖：上下文预算与滚动摘要、上下文回显开�
 | [`app/core/agent_persona.py`](app/core/agent_persona.py) | 人格层（预设 / 自定义 / `/persona`） |
 | [`app/core/agent_memory.py`](app/core/agent_memory.py) | 长期记忆层（关键词检索 / `/memory` / `remember`） |
 | [`app/core/web_search.py`](app/core/web_search.py) | 联网搜索层（博查 / SearXNG / Tavily / `web_search` / `web_fetch`） |
+| [`app/core/ragbox_memory.py`](app/core/ragbox_memory.py) | 外置记忆层（RAGBox 只读 `locate` / `chunk`） |
 | [`app/core/context_budget.py`](app/core/context_budget.py) | 上下文 token 估算与按整轮裁剪 |
 | [`app/core/agent_runner.py`](app/core/agent_runner.py) | 按模型档案路由本地 / 云端运行器（共享会话历史） |
 | [`app/core/bridge_core.py`](app/core/bridge_core.py) | 桥内核（停止回执按 harness 措辞、`/model` / `/persona` / `/memory` 转发） |
@@ -330,9 +358,11 @@ v2 新增的测试覆盖：上下文预算与滚动摘要、上下文回显开�
 | [`ENV_SKELETON.txt`](ENV_SKELETON.txt) | 比特 Agent `.env` 精简模板 |
 | [`.env.example`](.env.example) | 完整配置模板（含多平台与进阶选项） |
 | [`tools/test_*.py`](tools/) | 离线测试套件 |
-| [`assets/showcase/`](assets/showcase/) | README 展示图（终端 CLI / 企业微信实录） |
+| [`assets/showcase/`](assets/showcase/) | README 展示图（终端 CLI / 企业微信实录 / 外置记忆实录） |
 | `app/platforms/` `interop/` `platforms/` | 多平台适配（源自 Agent-Ops-Nexus v2.2.0 快照） |
 | `logs/` `data/` `.env` | 运行产物与凭证，**不入库** |
+
+</details>
 
 ---
 
@@ -346,7 +376,7 @@ v2 新增的测试覆盖：上下文预算与滚动摘要、上下文回显开�
 <br>
 
 - 公共运行器与协议适配：`app/core/harness_edge.py`、`harness_ollama.py`、`harness_openai.py`
-- 比特 Agent 各层：`context_budget.py`、`agent_models.py`、`agent_persona.py`、`agent_memory.py`、`web_search.py`、`agent_runner.py`、`edge_app.py`
+- 比特 Agent 各层：`context_budget.py`、`agent_models.py`、`agent_persona.py`、`agent_memory.py`、`web_search.py`、`ragbox_memory.py`、`agent_runner.py`、`edge_app.py`
 - 轻量 CLI：`app/cli.py`
 - 设备控制：多设备兼容的 `device_control` 协议与护栏、MQTT TLS 双向认证（内置三台参考实现：P4 / 曼波小车 / 平衡小车）
 - 入口与部署改动：`app/bridge.py`、`app/core/bridge_core.py`、`app/core/harness_opencode.py`、`.env.example`、`requirements.txt`、`deploy/install-ollama-service.sh`、`ENV_SKELETON.txt`
@@ -375,3 +405,4 @@ v2 新增的测试覆盖：上下文预算与滚动摘要、上下文回显开�
 - 🧠 [控制面 · Agent-Ops-Nexus](https://github.com/Ly-Systems-Lab/Agent-Ops-Nexus)（本仓内核上游）
 - 🔌 [数据面 · Agent-Ops-Edge-Hub](https://github.com/Ly-Systems-Lab/Agent-Ops-Edge-Hub)（本仓内核上游）
 - 🖥️ [端侧参考 · Agent-Ops-P4-Terminal](https://github.com/Ly-Systems-Lab/Agent-Ops-P4-Terminal)
+- 🗃️ [外置记忆库 · RAGBox（HITL RAG Framework）](https://github.com/Ly-Systems-Lab/HITL-RAG-Framework)：透明可核的检索索引（工作名 RAGBox），可脱离比特单独使用；比特通过只读工具 `ragbox_locate` / `ragbox_chunk` 接入，不绑定模型

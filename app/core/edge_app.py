@@ -23,6 +23,7 @@ from core.agent_models import (
     AgentModelManager, default_profile_id, profiles_from_env)
 from core.agent_persona import PersonaManager
 from core.agent_runner import EdgeAgentRunner
+from core.ragbox_memory import ragbox_service_from_env
 from core.web_search import search_service_from_env
 
 
@@ -34,6 +35,7 @@ class EdgeApp:
     persona_manager: PersonaManager
     memory_manager: MemoryManager
     web_service: object
+    ragbox_service: object
     runner: EdgeAgentRunner
 
 
@@ -46,7 +48,8 @@ def build_edge_agent(get, get_int, get_bool=None, env=None, root=None,
     · 当前档案的默认值：`CC_HARNESS=openai` ⇒ `cloud`，否则 `local`
       （控制面常见的 `CC_HARNESS=claude` 落到本地主线，不拒绝启动）。
     · 人格 / 长期记忆：各自单真源 JSON；联网搜索：配置了 `CC_SEARCH_PROVIDER`
-      才构造，否则 `None`（不暴露 web_search/web_fetch）。
+      才构造，否则 `None`（不暴露 web_search/web_fetch）；外置记忆：配置了
+      `CC_RAGBOX_BIN` 才构造，否则 `None`（不暴露 ragbox_locate/ragbox_chunk）。
     """
     root = root or ROOT
     env = ENV if env is None else env
@@ -70,6 +73,8 @@ def build_edge_agent(get, get_int, get_bool=None, env=None, root=None,
               or os.path.join(root, "data", "memory.json")),
         **log_kw)
     web_service = search_service_from_env(get, get_int, get_bool, env=env)
+    ragbox_service = ragbox_service_from_env(
+        get, get_int, get_bool, root=root)
 
     def _mqtt_path(key):
         v = (get(key, "") or "").strip()
@@ -82,6 +87,7 @@ def build_edge_agent(get, get_int, get_bool=None, env=None, root=None,
         persona_manager=persona_manager,
         memory_manager=memory_manager,
         web_service=web_service,
+        ragbox_service=ragbox_service,
         mqtt_host=get("CC_MQTT_HOST", "127.0.0.1"),
         mqtt_port=get_int("CC_MQTT_PORT", 1883),
         timeout=get_int("CC_TIMEOUT_SEC", 600),
@@ -95,4 +101,5 @@ def build_edge_agent(get, get_int, get_bool=None, env=None, root=None,
     return EdgeApp(model_manager=model_manager,
                    persona_manager=persona_manager,
                    memory_manager=memory_manager,
-                   web_service=web_service, runner=runner)
+                   web_service=web_service,
+                   ragbox_service=ragbox_service, runner=runner)
