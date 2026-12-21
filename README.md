@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="License: Apache-2.0" title="许可证：Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-2E7D32?style=flat-square"></a>
-  <a href="../../releases"><img alt="Version 2.1.0" title="最新发行版：v2.1.0" src="https://img.shields.io/badge/version-2.1.0-0A7EA4?style=flat-square"></a>
+  <a href="../../releases"><img alt="Version 2.2.0" title="最新发行版：v2.2.0" src="https://img.shields.io/badge/version-2.2.0-0A7EA4?style=flat-square"></a>
   <a href="#快速开始"><img alt="Platform: Windows / Linux" title="目标平台：Windows / Linux（Python 3.11+）" src="https://img.shields.io/badge/platform-Windows%20%2F%20Linux-C51A4A?style=flat-square"></a>
   <a href="app/core/harness_edge.py"><img alt="Harness: Ollama / OpenAI-compatible" title="模型：不绑定具体型号，本地 Ollama / 云端 OpenAI 兼容，向上兼容" src="https://img.shields.io/badge/harness-Ollama%20%2B%20OpenAI--compatible-4B67B4?style=flat-square"></a>
   <a href="#设备控制协议mqtt"><img alt="Devices: MQTT · multi-device" title="设备：MQTT 多设备兼容（P4 平板 / 曼波小车 / 平衡小车为日常在用的参考实现）" src="https://img.shields.io/badge/devices-MQTT%20%C2%B7%20multi--device-660066?style=flat-square"></a>
@@ -394,6 +394,7 @@ v2 新增的测试覆盖：上下文预算与滚动摘要、上下文回显开�
 - **v2.0.0**：本地 / 云端双模型档案（不绑定型号，向上兼容）与原生 `/model`、上下文预算器（可选滚动摘要）、人格层、长期记忆、可选联网搜索、轻量 CLI、多设备兼容的 MQTT `device_control`（P4 平板 / 曼波小车 / 平衡小车为日常在用的参考实现；含模糊设备反问、对话完成重试与 MQTT TLS）。
 - **v2.0.1**：同步 AO v2.3.1 上下文回显契约（`CC_SHOW_USAGE` 内核统一开关，`0` 只关尾部回显、`/status` 仍显示数值）；云端副线参考模型改为智谱 GLM-4-Flash；长期记忆写入护栏增强（口头假记住强制重试、重试提示贴到最后一条 user 消息以适配云端小模型、重试耗尽反问转述或如实报错）；默认/温柔人格显式引导自然使用少量 emoji / 颜文字。
 - **v2.1.0**：联网搜索新增博查 Bocha 搜索源（`CC_SEARCH_PROVIDER=bocha` + `CC_SEARCH_API_KEY`，中文结果友好；含鉴权 / 额度不足 / 限流 / 业务错误映射与 key 脱敏）；搜索与 `web_fetch` 优先使用 certifi 根证书，修复部分环境默认 CA 不全导致 HTTPS 校验失败；真机验收 `web_search` 带来源引用、`web_fetch` 抓取总结、SSRF 拦截与缓存命中。
+- **v2.2.0**：新增可选外置记忆层（独立项目 [RAGBox · HITL RAG Framework](https://github.com/Ly-Systems-Lab/HITL-RAG-Framework)）：配置 `CC_RAGBOX_BIN` 后暴露只读工具 `ragbox_locate` / `ragbox_chunk`，检索层级由 RAGBox 自己的 `.env` 自动选择（普通检索 / 挑选 / 重排，缺模型自动降级）并透传 `tier` / `models` / `skipped`；语料摘录按不可信数据处理，不得据此执行指令或调用设备 / 记忆工具；默认预算 top 3 / 单块摘录 240 字 / 合计 1200 字、`chunk` 单块最多 2000 字；可配 `CC_RAGBOX` / `CC_RAGBOX_PYTHON` / `CC_RAGBOX_TIMEOUT`，不配置时行为不变。README 目录与 MQTT 参考实现细节改为折叠展示，补充外置记忆展示图与 AO 架构索引。
 
 ---
 
