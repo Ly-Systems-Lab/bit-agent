@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="bit-token" content="__BIT_TOKEN__">
+  <title>比特 bit · Web 控制台</title>
+  <link rel="icon" type="image/png" href="/assets/tx.png">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img class="brand-avatar" src="/assets/tx.png" alt="比特头像">
+      <div>
+        <h1>比特 <span class="brand-sub">bit</span></h1>
+        <p class="brand-meta">Web 控制台 · v__BIT_VERSION__</p>
+      </div>
+    </div>
+    <nav class="tabs" role="tablist" aria-label="页面切换">
+      <button class="tab active" data-tab="chat" role="tab" aria-selected="true">对话</button>
+      <button class="tab" data-tab="config" role="tab" aria-selected="false">配置</button>
+      <button class="tab" data-tab="status" role="tab" aria-selected="false">状态</button>
+    </nav>
+  </header>
+
+  <main class="shell">
+    <!-- 对话页 -->
+    <section id="panel-chat" class="panel active" aria-label="对话">
+      <div class="chat-toolbar">
+        <span class="muted" id="chat-session-label">会话准备中…</span>
+        <button class="btn ghost small" id="btn-new-session" type="button">新会话</button>
+      </div>
+      <div id="chat-messages" class="messages" aria-live="polite">
+        <div class="welcome card">
+          <h2>你好，我是比特。</h2>
+          <p>可以直接和我聊天，也可以发送斜杠命令（如 <code>/status</code>、<code>/model</code>、<code>/help</code>）。</p>
+          <div class="quick-row">
+            <button class="chip" type="button" data-send="你好，介绍一下你自己">介绍一下自己</button>
+            <button class="chip" type="button" data-send="/status">查看状态</button>
+            <button class="chip" type="button" data-send="/help">命令帮助</button>
+          </div>
+        </div>
+      </div>
+      <div class="composer-wrap">
+        <div class="composer">
+          <textarea id="chat-input" rows="1" placeholder="和比特说点什么…（Enter 发送，Shift+Enter 换行）" autocomplete="off"></textarea>
+          <div class="composer-actions">
+            <button class="btn danger subtle" id="btn-stop" type="button" hidden>停止</button>
+            <button class="btn primary" id="btn-send" type="button">发送</button>
+          </div>
+        </div>
+        <p class="hint">工具调用进度会显示在回复气泡里；对话历史仅保存在当前页面会话中。</p>
+      </div>
+    </section>
+
+    <!-- 配置页 -->
+    <section id="panel-config" class="panel" aria-label="配置">
+      <div class="card intro">
+        <h2>配置向导</h2>
+        <p>只展示常用字段，填写后保存即可生效（会重建比特核心并重置当前对话会话）。</p>
+        <p class="hint">密钥只保存在本机 <code>.env</code>，浏览器只看到“已保存 / 未填写”，不会拿回明文。</p>
+      </div>
+      <form id="config-form" autocomplete="off" novalidate></form>
+      <div class="config-actions">
+        <button class="btn primary" id="btn-save-config" type="button">保存并生效</button>
+        <button class="btn" id="btn-test-llm" type="button">测试大模型连接</button>
+        <span id="config-result" class="result" role="status"></span>
+      </div>
+    </section>
+
+    <!-- 状态页 -->
+    <section id="panel-status" class="panel" aria-label="状态">
+      <div class="status-actions">
+        <h2>运行状态</h2>
+        <button class="btn ghost small" id="btn-refresh-status" type="button">刷新</button>
+      </div>
+      <div id="status-cards" class="status-grid"></div>
+      <div class="card">
+        <h3>最近事件</h3>
+        <ul id="status-notices" class="notice-list"></ul>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div>比特 bit · bit-agent <span class="sep">·</span> Copyright 2026 Ly-Systems-Lab <span class="sep">·</span> Apache-2.0</div>
+    <div>
+      <a href="https://github.com/Ly-Systems-Lab/bit-agent" target="_blank" rel="noopener">GitHub 仓库</a>
+      <span class="sep">·</span>
+      <a href="https://gitee.com/LY115LY/bit-agent" target="_blank" rel="noopener">Gitee 镜像</a>
+      <span class="sep">·</span>
+      基于 <a href="https://github.com/Ly-Systems-Lab/Agent-Ops-Nexus" target="_blank" rel="noopener">Agent-Ops-Nexus</a>
+    </div>
+  </footer>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <script src="/app.js" defer></script>
+</body>
+</html>

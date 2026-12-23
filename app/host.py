@@ -247,6 +247,37 @@ def acquire_single_instance(name=None):
         return True
 
 
+def release_single_instance(name=None):
+    """释放 `acquire_single_instance()` 持有的实例锁（供同进程托管桥启停用）。
+
+    进程退出时会由内核自动释放；只有"同一进程里先停桥、再让别的进程接上"
+    才需要显式放手。没有持有时是安全的空操作。
+    """
+    global _MUTEX_HANDLE, _LOCK_FILE
+    if os.name != "nt":
+        f = _LOCK_FILE
+        _LOCK_FILE = None
+        if f is not None:
+            try:
+                f.close()
+            except OSError:
+                pass
+        return
+    h = _MUTEX_HANDLE
+    _MUTEX_HANDLE = None
+    if not h:
+        return
+    try:
+        import ctypes
+        from ctypes import wintypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.CloseHandle.argtypes = [wintypes.HANDLE]
+        k32.CloseHandle.restype = wintypes.BOOL
+        k32.CloseHandle(h)
+    except Exception as e:                         # noqa: BLE001
+        log.warning("[single] 释放互斥量失败（%s），等进程退出自然释放", e)
+
+
 def start_keep_awake():
     """阻止系统**睡眠**（不阻止关屏），让长连接一直在。
 
