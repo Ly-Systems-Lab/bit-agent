@@ -26,6 +26,7 @@ from core.model_store import valid_model_name
 from core.platform_switch import platform_list_text
 from core.exec_identity import describe as _exec_identity
 from core.harness_caps import HarnessCaps, legacy_caps
+from core.harness_edge import format_compact_result
 from core.task_bus import Reassembler, split_text
 from core.text import _looks_like_resume_failure, safe_to_retry_resume
 
@@ -2205,6 +2206,72 @@ class CoreMixin:
             return f"⚠️ 处理 `/memory` 时出错：{type(e).__name__}: {e}"
 
 
+    # -- /compact：比特 Agent 手动压缩当前会话上下文（Agent 层原生能力）--
+
+    def _compact_async(self, arg, chatid, chat_type, userid, response_url):
+        """在旁路线程里执行 `/compact`（要调一次模型，不能堵回调读线程）。"""
+        runner = getattr(self, "runner", None)
+        if runner is None or not hasattr(runner, "compact"):
+            self.plat_reply(
+                response_url,
+                "当前 harness 不支持 `/compact`（仅比特 Agent 的本地 / 云端 harness 支持）。")
+            return
+        slot_key = (chatid, chat_type)
+        with self._job_lock:
+            cur = dict(self._current.get(slot_key) or {}) or None
+            running = len(self._current)
+            if cur is None and running < self.max_concurrent:
+                self._current[slot_key] = {
+                    "started": time.time(), "text": "/compact",
+                    "userid": userid, "chatid": chatid}
+                reserved = True
+            else:
+                reserved = False
+        if not reserved:
+            if cur is not None:
+                waited = time.time() - cur["started"]
+                msg = (f"⏳ **忙碌中**（本会话当前任务已跑 {waited:.0f} 秒），"
+                       "先等它结束再 `/compact`；要打断请发 `/stop`。")
+            else:
+                msg = (f"⏳ **忙碌中**（已有 {running} 个会话在跑，"
+                       f"上限 {self.max_concurrent} 个），稍后再 `/compact`。")
+            self.plat_reply(response_url, msg)
+            return
+        job_runner = self._attach_runner(chatid, chat_type)
+
+        def _go():
+            try:
+                sid, _cwd = self._session_for(chatid, chat_type, userid)
+                if not sid:
+                    self.plat_reply(
+                        response_url,
+                        "当前会话还没有可压缩的对话（先聊几句再发 `/compact`）。")
+                    return
+                job_runner.clear_stop()
+                log.info("[compact] 开始 chat=%s/%s user=%s sid=%s",
+                         chatid, chat_type, userid, sid)
+                res = job_runner.compact(sid, arg)
+                log.info("[compact] 完成 chat=%s/%s kind=%s",
+                         chatid, chat_type,
+                         res.get("kind") if isinstance(res, dict) else "?")
+                if isinstance(res, dict) and res.get("kind") == "ok":
+                    self._last_usage.pop((chatid, userid), None)
+                self.plat_reply(response_url, format_compact_result(res))
+            except Exception as e:                 # noqa: BLE001
+                log.exception("[compact] 处理失败")
+                try:
+                    self.plat_reply(
+                        response_url,
+                        f"⚠️ 处理 `/compact` 时出错：{type(e).__name__}: {e}")
+                except Exception:                  # noqa: BLE001
+                    pass
+            finally:
+                with self._job_lock:
+                    self._current.pop(slot_key, None)
+                    self._runners.pop(slot_key, None)
+
+        threading.Thread(target=_go, daemon=True, name="compact-cmd").start()
+
     # -- /platform：平台的唯一真源是 data/platform.json（切换要重启进程）--
 
     def _platform_async(self, arg, chatid, chat_type, userid, response_url):
@@ -3928,6 +3995,15 @@ class CoreMixin:
                             self._memory_command(
                                 text.strip()[len("/memory"):].strip(), userid))
             return
+        # `/compact`：比特 Agent 手动压缩当前会话上下文（Agent 层原生能力）。
+        # 只在支持 compact 的 harness 上拦截；Claude / OpenCode 等保持原行为。
+        if (lowered == "/compact" or lowered.startswith("/compact ")
+                or lowered.startswith("/compact\t")):
+            _r = getattr(self, "runner", None)
+            if _r is not None and hasattr(_r, "compact"):
+                self._compact_async(text.strip()[len("/compact"):].strip(),
+                                    chatid, chat_type, userid, response_url)
+                return
         # `/platform` 同理：带参数，只能前缀匹配。**它不是给模型的指令** ——
         # 在这里拦下、由桥自己执行（`/platform` 不进队列、不进会话上下文）。
         if (lowered == "/platform" or lowered.startswith("/platform ")

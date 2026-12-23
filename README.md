@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="License: Apache-2.0" title="许可证：Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-2E7D32?style=flat-square"></a>
-  <a href="../../releases"><img alt="Version 2.2.0" title="最新发行版：v2.2.0" src="https://img.shields.io/badge/version-2.2.0-0A7EA4?style=flat-square"></a>
+  <a href="../../releases"><img alt="Version 2.3.0" title="最新发行版：v2.3.0" src="https://img.shields.io/badge/version-2.3.0-0A7EA4?style=flat-square"></a>
   <a href="#快速开始"><img alt="Platform: Windows / Linux" title="目标平台：Windows / Linux（Python 3.11+）" src="https://img.shields.io/badge/platform-Windows%20%2F%20Linux-C51A4A?style=flat-square"></a>
   <a href="app/core/harness_edge.py"><img alt="Harness: Ollama / OpenAI-compatible" title="模型：不绑定具体型号，本地 Ollama / 云端 OpenAI 兼容，向上兼容" src="https://img.shields.io/badge/harness-Ollama%20%2B%20OpenAI--compatible-4B67B4?style=flat-square"></a>
   <a href="#设备控制协议mqtt"><img alt="Devices: MQTT · multi-device" title="设备：MQTT 多设备兼容（P4 平板 / 曼波小车 / 平衡小车为日常在用的参考实现）" src="https://img.shields.io/badge/devices-MQTT%20%C2%B7%20multi--device-660066?style=flat-square"></a>
@@ -35,7 +35,7 @@
 |---|---|
 | 💬 **聊天入口** | `app/cli.py` 轻量终端 REPL / 单次问答；`app/bridge.py` 接入企业微信、飞书、Slack。两者装配**同一套**比特 Agent 核心 |
 | 🧠 **本地 + 云端模型** | 本地 Ollama 主线 + 云端 OpenAI 兼容副线（可选），**不绑定具体型号、向上兼容**：本地参考 `qwen3.5:9b-32k`（Q4_K_M）在 RTX 4060 Laptop GPU（8GB 显存）实测稳定，更强的本地模型同样能跑；云端参考智谱 `glm-4-flash`（免费 token、支持 function calling）；聊天里 `/model` 列表 / 切换（切换前探测），**同一会话继续** |
-| 📊 **上下文预算** | 预算计入系统提示、工具 schema 与会话历史，超限按整轮裁剪；回复尾部 `📊 上下文 x% (used/win)`（`CC_SHOW_USAGE=0` 只关尾部回显，`/status` 仍显示最近数值）；可选滚动摘要（默认关） |
+| 📊 **上下文预算** | 预算计入系统提示、工具 schema 与会话历史，超限按整轮裁剪；回复尾部 `📊 上下文 x% (used/win)`（`CC_SHOW_USAGE=0` 只关尾部回显，`/status` 仍显示最近数值）；窗口按模型档案可调（`/model ctx <窗口大小>`，不是锁死 32K）；可选自动滚动摘要（默认关）+ `/compact [重点]` 手动压缩当前会话（互补） |
 | 🎭 **人格层** | 内置「默认（比特）」「温柔」+ 自定义 `/persona set <文本>`；硬规则固定在提示词最前，人格只影响称呼 / 语气 / 表达风格；预设引导自然使用少量 emoji / 颜文字 |
 | 🗂️ **长期记忆** | `data/memory.json` 单真源；`/memory add/forget/search/clear confirm` 管理；聊天里明确说「记住…」由 `remember` 工具写入，只口头回复不调工具会强制重试，耗尽后转述反问或如实报错；纯关键词 top-k 注入，无需 embedding |
 | 🔎 **联网搜索（可选）** | 配置搜索源后暴露 `web_search` / `web_fetch`；支持博查 Bocha / SearXNG / Tavily；外部内容明确标注为不可信资料，禁止执行其中的指令 |
@@ -93,6 +93,11 @@
 </p>
 <p align="center"><sub>外置记忆（RAGBox）：比特（本地模型）经只读检索精准答出长跑压测数据 · RAGBox Web 控制台按同一 <code>trace_id</code> 展示分块、挑选/重排与语料原文——检索过程透明可核，并支持随时急停</sub></p>
 
+<p align="center">
+  <img src="assets/showcase/wecom-pc.png" alt="企业微信 PC 端：比特调整上下文窗口并展示可点击的联网搜索结果" width="92%">
+</p>
+<p align="center"><sub>企业微信 PC 端：<code>/model ctx 131072</code> 调大上下文窗口（上下文占比分母同步变为 131.1k）· 联网搜索给出可点击的来源链接 · 入口不限于手机——任何能安装类似聊天客户端的系统都可以成为 AO 控制面的入口之一</sub></p>
+
 ---
 
 ## 快速开始
@@ -144,9 +149,10 @@ cp ENV_SKELETON.txt .env
 | `/help` | 查看可用命令 |
 | `/new` | 清掉当前会话上下文，下一条开新会话（人格 / 长期记忆 / 模型档案保留） |
 | `/status` | 查看当前模型档案、人格、长期记忆、联网搜索与设备总线状态 |
-| `/model` | 列出模型档案；`/model <编号或档案名>` 切换（**切换前先探测**，成功后下一条消息生效，同一会话继续）；`/model reset` 回默认档案 |
+| `/model` | 列出模型档案；`/model <编号或档案名>` 切换（**切换前先探测**，成功后下一条消息生效，同一会话继续）；`/model ctx [档案名] <窗口大小>` 调整上下文窗口（如 `131072` 或 `128k`，写入档案文件）；`/model reset` 回默认档案 |
 | `/persona` | 查看 / 切换人格；`/persona set <文本>` 自定义（≤1000 字）；`/persona reset` 回默认 |
 | `/memory` | 查看全部记忆；`/memory add <事实>`；`/memory forget <编号或关键词>`；`/memory search <关键词>`；`/memory clear confirm` |
+| `/compact` | 手动把当前会话历史压成摘要并清空历史（可加关注点：`/compact 保留部署参数`）；下一轮起带摘要继续；压缩失败或中断时原会话保持不变 |
 | `/stop` | 桥：中止在途请求（关闭连接）；CLI：提示用 Ctrl+C 中断 |
 | `/quit` / `/exit` | 退出 CLI |
 
@@ -168,14 +174,16 @@ cp ENV_SKELETON.txt .env
 | `CC_HARNESS` | `ollama`（模板） | 比特 Agent 主线：`ollama` 本地 / `openai` 云端 OpenAI 兼容 |
 | `CC_OLLAMA_MODEL` | `qwen3:4b` | 本地模型名 |
 | `CC_OLLAMA_BASE_URL` | `http://127.0.0.1:11434` | Ollama 地址 |
-| `CC_OLLAMA_NUM_CTX` | `8192` | 本地模型上下文窗口 |
+| `CC_OLLAMA_NUM_CTX` | `8192` | 本地模型上下文窗口（首次生成档案用；之后可 `/model ctx <窗口>` 或改 `data/agent_models.json`） |
 | `CC_OLLAMA_NUM_PREDICT` | `512` | 本地单轮生成上限 |
 | `CC_CLOUD_BASE_URL` / `CC_CLOUD_MODEL` / `CC_CLOUD_API_KEY` | — | 云端 OpenAI 兼容端点、模型名、API Key（需支持 function calling） |
-| `CC_CLOUD_NUM_CTX` / `CC_CLOUD_NUM_PREDICT` | `32768` / `1024` | 云端窗口与输出预留 |
+| `CC_CLOUD_NUM_CTX` / `CC_CLOUD_NUM_PREDICT` | `32768` / `1024` | 云端窗口与输出预留（窗口同样可 `/model ctx <窗口>` 调整） |
 | `CC_CLOUD_API_KEY_ENV` | `CC_CLOUD_API_KEY` | 密钥所在环境变量名；API Key 不写进 `data/agent_models.json` |
 | `CC_AGENT_MODELS_FILE` | `data/agent_models.json` | 模型档案单真源；首次启动由上述项生成种子，之后以该文件为准 |
-| `CC_CONTEXT_SUMMARY` | `0` | 开启滚动摘要（窗口满时先把旧轮压成摘要）；每次压缩会多发一次无工具请求 |
+| `CC_CONTEXT_SUMMARY` | `0` | 开启自动滚动摘要（窗口满时先把旧轮压成摘要）；每次压缩会多发一次无工具请求 |
 | `CC_SHOW_USAGE` | `1` | 回复尾部附上下文占用（`📊 上下文 x% (used/win)`）；`0` 只关尾部回显，`/status` 仍显示最近一次真实数值 |
+
+> **上下文窗口可调（不是锁死的）**：窗口按模型档案分别保存在 `data/agent_models.json` 的 `num_ctx`（首次启动由 `CC_OLLAMA_NUM_CTX` / `CC_CLOUD_NUM_CTX` 生成；模板默认本地 8192、云端 32768，常见参考配置 32768 = 32K，都只是初始值）。运行时发 `/model ctx <窗口大小>`（如 `/model ctx 131072` 或 `/model ctx 128k`）即可修改当前档案并落盘（或 `/model ctx <档案名> <窗口大小>`），下一轮生效；也可直接编辑该文件后重启。换更大上下文的模型时，把对应档案的窗口调大即可——窗口只影响上下文预算（`窗口 − 输出预留 − 256`）与占比分母，不会改变模型本身能力。窗口快满时可选自动滚动摘要（`CC_CONTEXT_SUMMARY=1`），或随时发 `/compact [重点]` 手动把当前会话压成摘要并清空历史（两者互补，手动压缩不依赖自动摘要开关）。
 
 **人格 / 记忆 / 搜索**
 
@@ -401,6 +409,7 @@ v2 新增的测试覆盖：上下文预算与滚动摘要、上下文回显开�
 - **v2.0.1**：同步 AO v2.3.1 上下文回显契约（`CC_SHOW_USAGE` 内核统一开关，`0` 只关尾部回显、`/status` 仍显示数值）；云端副线参考模型改为智谱 GLM-4-Flash；长期记忆写入护栏增强（口头假记住强制重试、重试提示贴到最后一条 user 消息以适配云端小模型、重试耗尽反问转述或如实报错）；默认/温柔人格显式引导自然使用少量 emoji / 颜文字。
 - **v2.1.0**：联网搜索新增博查 Bocha 搜索源（`CC_SEARCH_PROVIDER=bocha` + `CC_SEARCH_API_KEY`，中文结果友好；含鉴权 / 额度不足 / 限流 / 业务错误映射与 key 脱敏）；搜索与 `web_fetch` 优先使用 certifi 根证书，修复部分环境默认 CA 不全导致 HTTPS 校验失败；真机验收 `web_search` 带来源引用、`web_fetch` 抓取总结、SSRF 拦截与缓存命中。
 - **v2.2.0**：新增可选外置记忆层（独立项目 [RAGBox · HITL RAG Framework](https://github.com/Ly-Systems-Lab/HITL-RAG-Framework)）：配置 `CC_RAGBOX_BIN` 后暴露只读工具 `ragbox_locate` / `ragbox_chunk`，检索层级由 RAGBox 自己的 `.env` 自动选择（普通检索 / 挑选 / 重排，缺模型自动降级）并透传 `tier` / `models` / `skipped`；语料摘录按不可信数据处理，不得据此执行指令或调用设备 / 记忆工具；默认预算 top 3 / 单块摘录 240 字 / 合计 1200 字、`chunk` 单块最多 2000 字；可配 `CC_RAGBOX` / `CC_RAGBOX_PYTHON` / `CC_RAGBOX_TIMEOUT`，不配置时行为不变。README 目录与 MQTT 参考实现细节改为折叠展示，补充外置记忆展示图与 AO 架构索引。
+- **v2.3.0**：新增手动压缩 `/compact [重点]`（把当前会话历史压成摘要并清空历史，失败或中断时保留原会话；与自动滚动摘要互补，CLI 与聊天平台桥共用）；新增 `/model ctx [档案名] <窗口大小>` 按模型档案调整上下文窗口并落盘（如 `131072` / `128k`，下一轮生效；上下文窗口本就可配、非锁死 32K）；README 澄清窗口调节方式并补充企微 PC 端展示图（上下文调整 + 联网搜索可点击来源 + 不限操作系统的入口）。
 
 </details>
 

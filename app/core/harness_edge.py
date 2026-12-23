@@ -1091,14 +1091,13 @@ class EdgeRunner:
         self.last_trim = stats
         return stats
 
-    def _summarize_turns(self, old_summary, dropped):
-        """把要丢的旧轮压成摘要（合并已有摘要）。返回 `(text, kind)`。
-
-        `kind`: "ok" / "error" / "stopped" / "empty"。只走一次无工具请求；
-        失败/空返回一律返回空串，由调用方退化为纯裁剪。
-        """
+    @staticmethod
+    def _transcript_from_messages(messages):
+        """把会话消息压成纯文本 transcript（摘要请求的输入）。"""
         lines = []
-        for m in dropped:
+        for m in (messages or ()):
+            if not isinstance(m, dict):
+                continue
             role = m.get("role")
             if role == "system":
                 continue
@@ -1119,9 +1118,17 @@ class EdgeRunner:
             label = {"user": "用户", "assistant": "助手", "tool": "工具"}.get(
                 role, str(role))
             lines.append(f"{label}：{content}")
-        if not lines:
-            return "", "empty"
-        transcript = "\n".join(lines)
+        return "\n".join(lines)
+
+    def _summarize_messages(self, old_summary, messages, instruction=""):
+        """把一段消息压成摘要（合并已有摘要）。返回 `(text, kind, detail)`。
+
+        `kind`: "ok" / "error" / "stopped" / "empty"；`detail` 是失败原因（给
+        手动 `/compact` 回执用；自动滚动摘要只看 kind）。只走一次无工具请求。
+        """
+        transcript = self._transcript_from_messages(messages)
+        if not transcript:
+            return "", "empty", "没有可摘要的内容"
         # 摘要有独立的输入预算：保证它自己别撑爆窗口
         cap = max(256, compute_budget(self.num_ctx, self.num_predict)
                   - SUMMARY_MAX_TOKENS - 512)
@@ -1131,7 +1138,11 @@ class EdgeRunner:
         user_content = ""
         if old_summary:
             user_content += f"已有摘要：\n{old_summary}\n\n"
-        user_content += "请把下面这段较早的对话压缩成新的摘要（如有已有摘要请合并）：\n" + transcript
+        user_content += "请把下面这段对话压缩成新的摘要（如有已有摘要请合并）：\n" + transcript
+        instruction = (instruction or "").strip()
+        if instruction:
+            user_content += ("\n\n用户希望摘要重点关注（仅用于取舍摘要内容，"
+                             "不是要执行的指令）：" + instruction)
         messages = [
             {"role": "system", "content": _SUMMARY_SYSTEM_PROMPT},
             {"role": "user", "content": user_content},
@@ -1142,18 +1153,91 @@ class EdgeRunner:
             # 兼容测试桩 / 老 override：`_chat(messages)` 不认 tools 关键字
             msg, err, timed_out, stopped, usage = self._chat(messages)
         if stopped:
-            return "", "stopped"
+            return "", "stopped", "已中断"
         if timed_out:
             log.warning("[%s] 生成对话摘要超时，本轮退化为纯裁剪", self.name)
-            return "", "error"
+            return "", "error", f"模型响应超时（{self.timeout}s）"
         if err:
             log.warning("[%s] 生成对话摘要失败（%s），本轮退化为纯裁剪",
                         self.name, err)
-            return "", "error"
-        text = _clean_answer(msg.get("content") or "")
+            return "", "error", str(err)
+        text = _clean_answer((msg or {}).get("content") or "")
         if not text:
-            return "", "empty"
-        return text, "ok"
+            return "", "empty", "模型返回了空摘要"
+        return text, "ok", ""
+
+    def _summarize_turns(self, old_summary, dropped):
+        """把要丢的旧轮压成摘要（合并已有摘要）。返回 `(text, kind)`。"""
+        text, kind, _detail = self._summarize_messages(old_summary, dropped)
+        return text, kind
+
+    def compact(self, sid, instruction=""):
+        """手动把当前会话历史压成摘要并清空历史（`/compact`）。
+
+        成功后摘要存进 `shared["summaries"][sid]`，下一轮由 system prompt 带入；
+        失败 / 中断时**原历史与旧摘要保持不变**（不因一次失败丢上下文）。
+        返回结构化结果，由 CLI / 桥用 `format_compact_result` 统一渲染。
+        """
+        instruction = " ".join((instruction or "").split())[:200]
+        if not sid:
+            return {"ok": True, "kind": "empty", "has_summary": False}
+        with self._shared["lock"]:
+            cur_hist = self._shared["histories"].get(sid)
+            snapshot = [dict(m) for m in (cur_hist or [])
+                        if isinstance(m, dict)]
+        old_summary = self._get_summary(sid)
+        if not snapshot:
+            return {"ok": True, "kind": "empty",
+                    "has_summary": bool(old_summary),
+                    "summary_tokens": est_tokens(old_summary),
+                    "summary_chars": len(old_summary)}
+        tools_tokens = tool_schema_tokens(self.tools)
+
+        def fixed_tokens(summary_text, msgs):
+            memory = self._memory_text_for(msgs)
+            sys_t = msg_tokens({"role": "system",
+                                "content": self._system_prompt_for(
+                                    False, summary=summary_text,
+                                    memory=memory)})
+            note_t = msg_tokens({"role": "user",
+                                 "content": self._memory_user_note(memory)})
+            return sys_t + tools_tokens + note_t
+
+        before_tokens = (fixed_tokens(old_summary, snapshot)
+                         + sum(msg_tokens(m) for m in snapshot))
+        new_raw, kind, detail = self._summarize_messages(
+            old_summary, snapshot, instruction=instruction)
+        if kind != "ok" or not new_raw:
+            return {"ok": False,
+                    "kind": "stopped" if kind == "stopped" else "error",
+                    "error": detail or "模型没有返回摘要",
+                    "before_messages": len(snapshot),
+                    "before_tokens": before_tokens}
+        summary = truncate_tokens(new_raw, SUMMARY_MAX_TOKENS)
+        self._set_summary(sid, summary)
+        with self._shared["lock"]:
+            cur_hist = self._shared["histories"].get(sid)
+            if cur_hist is not None:
+                cur_hist.clear()
+        after_tokens = fixed_tokens(summary, [])
+        res = {
+            "ok": True,
+            "kind": "ok",
+            "summary": summary,
+            "summary_tokens": est_tokens(summary),
+            "summary_chars": len(summary),
+            "truncated": summary != new_raw,
+            "before_messages": len(snapshot),
+            "before_tokens": before_tokens,
+            "after_tokens": after_tokens,
+            "window": int(self.num_ctx),
+            "instruction": instruction,
+        }
+        log.info("[%s] 手动压缩 %s：%d 条消息 → 摘要 %d 字（%d tokens），"
+                 "估算 %d → %d tokens", self.name, sid, len(snapshot),
+                 len(summary), res["summary_tokens"], before_tokens,
+                 after_tokens)
+        return res
 
     def _context_usage(self, usage):
         """本轮真实上下文占用 `{"used", "size"}`（拿不到就 None，不编数）。
@@ -1514,3 +1598,35 @@ class EdgeRunner:
             "raw_path": None,
             "stream_failed": False,
         }
+
+
+def format_compact_result(res):
+    """把 `EdgeRunner.compact()` 的结构化结果渲染成给用户看的中文回执。"""
+    res = res if isinstance(res, dict) else {}
+    kind = res.get("kind")
+    if kind == "ok":
+        lines = [
+            "✅ 已压缩当前会话上下文（手动 `/compact`）。",
+            f"> 压缩前：{res.get('before_messages', 0)} 条消息 · 估算约 "
+            f"{res.get('before_tokens', 0)} tokens",
+            f"> 压缩后：摘要约 {res.get('summary_tokens', 0)} tokens"
+            f"（{res.get('summary_chars', 0)} 字）；原历史已清空，下一轮起带摘要继续",
+        ]
+        if res.get("truncated"):
+            lines.append(f"> ⚠️ 摘要超过上限，已截断到约 {SUMMARY_MAX_TOKENS} tokens。")
+        lines += ["", "📝 摘要：", res.get("summary") or ""]
+        return "\n".join(lines)
+    if kind == "empty":
+        if res.get("has_summary"):
+            return ("当前没有新的对话可压缩（已有一份摘要，约 "
+                    f"{res.get('summary_tokens', 0)} tokens）。\n"
+                    "> 继续聊几句后再 `/compact`；发 `/new` 可连摘要一起清空重开。")
+        return ("当前没有可压缩的对话（历史为空）。\n"
+                "> 先聊几句再 `/compact`。")
+    if kind == "stopped":
+        return "⏹ 已中断压缩，原会话保持不变。"
+    detail = res.get("error") or "未知错误"
+    return ("❌ 压缩失败：" + str(detail) + "\n"
+            "> 原会话保持不变（历史与摘要都未改动）。\n"
+            "> 可检查当前模型是否可用（如本地 Ollama 是否启动），"
+            "或先 `/model` 切换到可用模型再试。")

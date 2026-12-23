@@ -25,6 +25,7 @@ from core.agent_models import (  # noqa: E402
     DEFAULT_LOCAL_LABEL, ModelProfile, default_profile_id, probe_profile,
     profiles_from_env)
 from core.bridge_core import CoreMixin  # noqa: E402
+from core.agent_runner import EdgeAgentRunner  # noqa: E402
 
 FAIL = []
 
@@ -217,6 +218,47 @@ def test_command():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def test_ctx_command():
+    print("\n== /model ctx 调上下文窗口 ==")
+    tmp = tempfile.mkdtemp(prefix="agentmodels-ctx-")
+    try:
+        path = os.path.join(tmp, "agent_models.json")
+        eps = profiles_from_env(
+            env_getter({"CC_CLOUD_BASE_URL": "https://api.deepseek.com/v1",
+                        "CC_CLOUD_MODEL": "deepseek-chat"}), env_int({}))
+        m = AgentModelManager(path, eps, default_id="local")
+        txt = m.command("ctx")
+        check("ctx 无参数显示当前窗口与用法",
+              "上下文窗口" in txt and "8192" in txt and "/model ctx" in txt)
+        txt = m.command("ctx 65536")
+        check("ctx <n> 修改当前档案并落盘",
+              m.current().num_ctx == 65536 and "65536" in txt)
+        with open(path, encoding="utf-8") as f:
+            saved = json.load(f)
+        check("窗口持久化到档案文件",
+              saved["profiles"]["local"]["num_ctx"] == 65536)
+        m2 = AgentModelManager(path, [], default_id="local")
+        check("重新载入保留新窗口", m2.current().num_ctx == 65536)
+
+        txt = m.command("ctx cloud 128k")
+        check("按档案名 + k 单位设置",
+              m.get("cloud").num_ctx == 131072 and "131072" in txt)
+        bad = m.command("ctx 100")
+        check("窗口过小被拒且不落盘", "太小" in bad
+              and m.current().num_ctx == 65536)
+        check("非法数字被拒", "不是合法数字" in m.command("ctx abc"))
+        check("未知档案被拒", "没有名为" in m.command("ctx no-such 32768"))
+        check("同值不改动提示", "没有改动" in m.command("ctx 65536"))
+
+        base = EdgeAgentRunner(manager=m, env={})
+        inner = base._build_inner(m.current())
+        check("内层 runner 拿到新窗口", inner.num_ctx == 65536)
+        ltxt = m.command("")
+        check("/model 列表提示 ctx 调窗口", "/model ctx" in ltxt)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def test_probe_missing_config():
     print("\n== probe_profile：配置缺失分支（不联网） ==")
     p = ModelProfile(id="cloud", harness="openai", model="m",
@@ -243,6 +285,7 @@ def main():
     test_env_seed()
     test_manager_seed_and_load()
     test_command()
+    test_ctx_command()
     test_probe_missing_config()
     print()
     if FAIL:

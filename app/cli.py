@@ -17,8 +17,8 @@ Ollama 主线 + 云端 OpenAI 兼容副线）、人格、长期记忆、联网�
     python -X utf8 app/cli.py -v              交互模式并显示 INFO 日志（stderr）
 
 原生命令：
-    /help   /model [编号|档案名|reset]   /persona [编号|名字|set <文本>|reset]
-    /memory [add|forget|search|clear ...]   /new   /status   /stop   /quit
+    /help   /model [编号|档案名|reset|ctx ...]   /persona [编号|名字|set <文本>|reset]
+    /memory [add|forget|search|clear ...]   /compact [重点]   /new   /status   /stop   /quit
 
 约定：
   · stdout 只放对话 / 命令回执；工具进度与日志一律走 stderr；
@@ -38,6 +38,7 @@ import uuid
 from common import ENV, ROOT, cfg, cfg_bool, cfg_int, read_version
 from core import context_footer
 from core.edge_app import build_edge_agent
+from core.harness_edge import format_compact_result
 
 PROMPT_TEXT = "比特> "
 
@@ -45,8 +46,10 @@ HELP_TEXT = """\
 比特 Agent 轻量 CLI · 原生命令
   /help                                显示本帮助
   /model [编号|档案名|reset]           查看 / 切换模型档案（本地 Ollama / 云端 OpenAI 兼容，切换前会探测）
+  /model ctx [档案名] <窗口大小>        调上下文窗口（如 131072 或 128k；写入模型档案，下一轮生效）
   /persona [编号|名字|set <文本>|reset] 查看 / 切换人格（默认 / 温柔 / 自定义）
   /memory [add|forget|search|clear ...] 查看 / 管理长期记忆
+  /compact [重点]                      手动把当前会话压成摘要并清空历史（腾出上下文；可加关注点）
   /new                                 开新会话（清空当前对话上下文；人格 / 记忆 / 模型档案保留）
   /status                              查看当前模型 / 人格 / 记忆 / 联网搜索 / 外置记忆 / 设备总线状态
   /stop                                提示：运行中按 Ctrl+C 中断在途请求
@@ -286,6 +289,27 @@ class CliSession:
             if mm is None:
                 return "当前没有启用比特 Agent 长期记忆层。", None
             return self._call("/memory", mm.command, arg, actor=self.actor), None
+        if (low == "/compact" or low.startswith("/compact ")
+                or low.startswith("/compact\t")):
+            arg = text[len("/compact"):].strip()
+            fn = getattr(self.runner, "compact", None)
+            if not callable(fn):
+                return "⚠️ 当前运行器没有手动压缩能力。", None
+            clear = getattr(self.runner, "clear_stop", None)
+            if callable(clear):
+                clear()
+            try:
+                res = fn(self.session_id, arg)
+            except KeyboardInterrupt:
+                kill = getattr(self.runner, "kill_current", None)
+                if callable(kill):
+                    kill()
+                return "⏹ 已中断压缩，原会话保持不变。", None
+            except Exception as e:                 # noqa: BLE001
+                return f"⚠️ 处理 /compact 时出错：{type(e).__name__}: {e}", None
+            if isinstance(res, dict) and res.get("kind") == "ok":
+                self._last_usage = None            # 旧占用数字不再代表压缩后的上下文
+            return format_compact_result(res), None
 
         if text.startswith("/"):
             cmd = text.split(None, 1)[0]

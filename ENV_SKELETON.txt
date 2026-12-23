@@ -44,9 +44,11 @@ CC_OLLAMA_NUM_PREDICT=512
 
 # 可选：模型档案单真源路径（留空 = data/agent_models.json）
 # 首次启动会用 CC_OLLAMA_* / CC_CLOUD_* 生成种子档案，之后以该文件为准（或用 `/model` 切换/查看）
+# 上下文窗口按档案保存在该文件的 num_ctx：运行期可用 `/model ctx <窗口>`（如 131072 / 128k）调整并落盘
 # CC_AGENT_MODELS_FILE=
 
 # 可选：上下文预算器·滚动摘要（默认关；开启后窗口满时把要丢的旧轮压成摘要）
+# 手动压缩：聊天里随时可发 /compact [重点]（与自动摘要互补）
 # CC_CONTEXT_SUMMARY=0
 
 # 可选：人格层单真源文件（留空 = data/persona.json；聊天里 `/persona` 管理）

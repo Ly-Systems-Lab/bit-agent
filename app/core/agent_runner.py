@@ -255,3 +255,31 @@ class EdgeAgentRunner:
                 self._running = False
                 if self._active_inner is inner:
                     self._active_inner = None
+
+    def compact(self, session_id, instruction=""):
+        """手动压缩当前会话上下文（`/compact`）：按当前模型档案建内层再压。
+
+        与 `run()` 一样共用 `shared` 的会话历史 / 摘要表，切档案/换 harness
+        不会把会话拆开；`kill_current()` 在压缩过程中同样能中断在途请求。
+        """
+        profile = self.manager.current()
+        try:
+            inner = self._build_inner(profile)
+        except Exception as e:                     # noqa: BLE001
+            log.error("[edge] 模型档案 %r 无法启动（压缩）：%s", profile.id, e)
+            return {"ok": False, "kind": "error",
+                    "error": f"模型档案 `{profile.id}` 无法启动："
+                             f"{type(e).__name__}: {e}"}
+        with self._lock:
+            self._running = True
+            self._active_inner = inner
+            stopped_before = self._stopped
+        if stopped_before:
+            inner.kill_current()
+        try:
+            return inner.compact(session_id, instruction=instruction)
+        finally:
+            with self._lock:
+                self._running = False
+                if self._active_inner is inner:
+                    self._active_inner = None

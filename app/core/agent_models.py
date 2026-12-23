@@ -89,6 +89,21 @@ def _as_pos_int(v, default):
         return default
 
 
+def _parse_ctx_size(raw):
+    """解析上下文窗口大小：纯数字或带 k（1k = 1024，如 128k → 131072）。"""
+    s = str(raw or "").strip().lower().replace("_", "")
+    if not s:
+        return None
+    mult = 1
+    if s.endswith("k"):
+        s, mult = s[:-1].strip(), 1024
+    try:
+        n = int(s)
+    except (TypeError, ValueError):
+        return None
+    return n * mult if n > 0 else None
+
+
 def spec_to_profile(pid, spec, log_fn=None):
     """校验一条档案配置；不合法返回 None（并记日志）。"""
     logf = log_fn or log
@@ -480,6 +495,33 @@ class AgentModelManager:
             return True, (f"已回到默认档案 `{self._default_id}`"
                           f"（{p.display_label} · `{p.model or '（未配置）'}`）")
 
+    def set_ctx(self, pid, n, actor=""):
+        """修改某个档案的上下文窗口并落盘（`/model ctx`）。"""
+        with self._lock:
+            p = self._profiles.get(pid)
+            if p is None:
+                return False, f"没有名为 `{pid}` 的模型档案"
+            try:
+                n = int(n)
+            except (TypeError, ValueError):
+                return False, f"窗口大小 `{n}` 不是整数"
+            min_ctx = max(1024, int(p.num_predict) + 512)
+            if n < min_ctx:
+                return False, (f"窗口 {n} 太小：至少 {min_ctx}"
+                               f"（需大于输出预留 num_predict={p.num_predict} 并留余量）")
+            if n > 10_000_000:
+                return False, f"窗口 {n} 过大（上限 10,000,000）"
+            old = int(p.num_ctx)
+            if n == old:
+                return True, f"`{pid}` 的上下文窗口已经是 {n}，没有改动"
+            p.num_ctx = n
+            if not self._save(self._active):
+                p.num_ctx = old
+                return False, "写不进档案文件（见日志）；这次修改**没有生效**"
+            self._log.info("[model] 修改档案 %r 上下文窗口 %s → %s（by %s）",
+                           pid, old, n, actor or "?")
+            return True, f"已把 `{pid}` 的上下文窗口设为 {n}"
+
     # —— 原生 `/model` 命令（Agent 层，CLI / 控制面共用）——
 
     def _run_probe(self, profile):
@@ -498,6 +540,9 @@ class AgentModelManager:
         if not self._profiles:
             return "❌ 没有任何可用的模型档案（见日志）。"
         cur = self.current()
+        parts = arg.split()
+        if parts and parts[0].lower() in ("ctx", "context", "window"):
+            return self._ctx_command(parts[1:], actor=actor)
         if not arg or arg.lower() in ("list", "ls"):
             return self._list_text()
         if arg.lower() in ("reset", "default"):
@@ -539,6 +584,43 @@ class AgentModelManager:
         return (f"✅ {msg}（探测通过，{detail}）\n\n"
                 "> **下一条消息起生效**；同一会话继续，上下文预算按新窗口重算。")
 
+    def _ctx_command(self, rest, actor=""):
+        cur = self.current()
+        if not rest:
+            lines = [f"当前档案 `{cur.id}` 上下文窗口：{cur.num_ctx} tokens"
+                     f"（输出预留 {cur.num_predict}）"]
+            if len(self.profiles()) > 1:
+                lines.append("全部档案窗口：" + "；".join(
+                    f"`{p.id}` {p.num_ctx}" for p in self.profiles()))
+            lines += [
+                "",
+                "用法：`/model ctx <窗口大小>`（改当前档案）或 "
+                "`/model ctx <档案名> <窗口大小>`；支持 `32k` / `128k` 写法（1k = 1024）。",
+                "修改会写入模型档案文件，下一轮生效。",
+            ]
+            return "\n".join(lines)
+        if len(rest) == 1:
+            pid, raw = cur.id, rest[0]
+        elif len(rest) == 2:
+            pid, raw = rest[0], rest[1]
+        else:
+            return ("❌ 用法：`/model ctx <窗口大小>` 或 "
+                    "`/model ctx <档案名> <窗口大小>`（例如 `/model ctx 131072`）。")
+        if pid not in self._profiles:
+            return f"❌ 没有名为 `{pid}` 的模型档案。\n\n> 发 `/model` 看列表。"
+        n = _parse_ctx_size(raw)
+        if n is None:
+            return f"❌ 窗口大小 `{raw}` 不是合法数字（示例：`131072` 或 `128k`）。"
+        ok, msg = self.set_ctx(pid, n, actor=actor)
+        if not ok:
+            return f"❌ {msg}"
+        p = self._profiles[pid]
+        return (f"✅ {msg}\n"
+                f"> 预算按「窗口 − 输出预留 {p.num_predict} − 256 余量」计算；"
+                f"下一轮请求起生效。\n"
+                f"> 请确认模型实际支持的上下文窗口 ≥ {p.num_ctx}："
+                f"本地 Ollama 会按此值发送 `num_ctx`，云端超限可能被服务端拒绝。")
+
     def _list_text(self):
         cur = self.current()
 
@@ -566,5 +648,7 @@ class AgentModelManager:
             "",
             "发 `/model <编号>` 或 `/model <档案名>` 切换（切换前会探测一次）；"
             f"`/model reset` 回到默认档案 `{self._default_id}`。",
+            "调上下文窗口：`/model ctx <窗口大小>`（当前档案，如 `131072` 或 `128k`），"
+            "或 `/model ctx <档案名> <窗口大小>`。",
         ]
         return "\n".join(lines)
