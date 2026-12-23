@@ -6,8 +6,8 @@
 两者通过 `core/edge_app.py` 装配出**同一套**比特 Agent 核心：模型档案（本地
 Ollama 主线 + 云端 OpenAI 兼容副线）、人格、长期记忆、联网搜索、外置记忆（RAGBox）、
 `EdgeAgentRunner`（工具固定为 device_control（P4/曼波小车/平衡小车）+ remember + web_search/web_fetch
-+ ragbox_locate/ragbox_chunk）。
-原生能力随时可被 AO 控制面接上（桥的 `/model` `/persona` `/memory` 与这里
++ ragbox_locate/ragbox_chunk + look_at_image 视觉识图）。
+原生能力随时可被 AO 控制面接上（桥的 `/model` `/persona` `/memory` `/vision` 与这里
 调用的是同一套 manager.command）。
 
 用法（先在 `.env` 里按需配置 CC_OLLAMA_* / CC_CLOUD_* / CC_SEARCH_*）：
@@ -18,7 +18,8 @@ Ollama 主线 + 云端 OpenAI 兼容副线）、人格、长期记忆、联网�
 
 原生命令：
     /help   /model [编号|档案名|reset|ctx ...]   /persona [编号|名字|set <文本>|reset]
-    /memory [add|forget|search|clear ...]   /compact [重点]   /new   /status   /stop   /quit
+    /memory [add|forget|search|clear ...]   /vision [local|cloud] [模型名]
+    /compact [重点]   /new   /status   /stop   /quit
 
 约定：
   · stdout 只放对话 / 命令回执；工具进度与日志一律走 stderr；
@@ -49,15 +50,17 @@ HELP_TEXT = """\
   /model ctx [档案名] <窗口大小>        调上下文窗口（如 131072 或 128k；写入模型档案，下一轮生效）
   /persona [编号|名字|set <文本>|reset] 查看 / 切换人格（默认 / 温柔 / 自定义）
   /memory [add|forget|search|clear ...] 查看 / 管理长期记忆
+  /vision [local|cloud] [模型名]        查看 / 切换视觉识图后端（本地 Ollama / 云端视觉）
   /compact [重点]                      手动把当前会话压成摘要并清空历史（腾出上下文；可加关注点）
   /new                                 开新会话（清空当前对话上下文；人格 / 记忆 / 模型档案保留）
-  /status                              查看当前模型 / 人格 / 记忆 / 联网搜索 / 外置记忆 / 设备总线状态
+  /status                              查看当前模型 / 人格 / 记忆 / 联网搜索 / 外置记忆 / 视觉识图 / 设备总线状态
   /stop                                提示：运行中按 Ctrl+C 中断在途请求
   /quit  或  /exit                     退出
 
 其余文字作为对话发给模型；工具固定为 device_control（P4/曼波小车/平衡小车）+ remember（长期记忆）
 + web_search / web_fetch（联网搜索，配置搜索源后才启用）
-+ ragbox_locate / ragbox_chunk（外置记忆，配置 CC_RAGBOX_BIN 后才启用）。"""
++ ragbox_locate / ragbox_chunk（外置记忆，配置 CC_RAGBOX_BIN 后才启用）
++ look_at_image（视觉识图，默认启用；CC_VISION=0 可关闭）。"""
 
 
 def _new_session_id():
@@ -163,6 +166,16 @@ class CliSession:
                         f"超时 {rs.timeout}s")
         else:
             rag_line = "外置记忆：未启用（CC_RAGBOX_BIN 为空或 CC_RAGBOX=0）"
+        vs = getattr(e, "vision_service", None)
+        if vs is not None:
+            try:
+                vp = vs.current()
+                vision_line = (f"视觉识图：已启用 · 后端 {vp.id} · {vp.model or '（未配置）'}"
+                               f" · 超时 {vp.timeout}s")
+            except Exception as ex:                # noqa: BLE001
+                vision_line = f"视觉识图：（读取失败：{type(ex).__name__}: {ex}）"
+        else:
+            vision_line = "视觉识图：未启用（CC_VISION=0）"
         r = e.runner
         tools = ["device_control"]
         if e.memory_manager is not None:
@@ -171,6 +184,8 @@ class CliSession:
             tools.extend(["web_search", "web_fetch"])
         if rs is not None:
             tools.extend(["ragbox_locate", "ragbox_chunk"])
+        if vs is not None:
+            tools.append("look_at_image")
         tls_on = bool(getattr(r, "mqtt_ca", "") or getattr(r, "mqtt_cert", "")
                       or getattr(r, "mqtt_key", ""))
         sec = "TLS 双向证书" if tls_on else "明文"
@@ -181,7 +196,7 @@ class CliSession:
                     f"ack 超时 {getattr(r, 'mqtt_ack_timeout', '?')}s）")
         return "\n".join([
             model_line, usage_line, persona_line, memory_line, web_line,
-            rag_line, bus_line,
+            rag_line, vision_line, bus_line,
             "工具：" + " / ".join(tools),
             f"会话：{self.session_id}",
         ])
@@ -289,6 +304,13 @@ class CliSession:
             if mm is None:
                 return "当前没有启用比特 Agent 长期记忆层。", None
             return self._call("/memory", mm.command, arg, actor=self.actor), None
+        if (low == "/vision" or low.startswith("/vision ")
+                or low.startswith("/vision\t")):
+            arg = text[len("/vision"):].strip()
+            vm = getattr(self.edge, "vision_service", None)
+            if vm is None:
+                return "当前没有启用比特 Agent 视觉识图层（CC_VISION=0）。", None
+            return self._call("/vision", vm.command, arg, actor=self.actor), None
         if (low == "/compact" or low.startswith("/compact ")
                 or low.startswith("/compact\t")):
             arg = text[len("/compact"):].strip()

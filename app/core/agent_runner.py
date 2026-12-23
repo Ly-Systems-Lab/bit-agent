@@ -20,6 +20,7 @@ from core.harness_caps import HarnessCaps
 from core.harness_edge import REMEMBER_TOOL, TOOLS, new_shared
 from core.harness_ollama import OllamaRunner
 from core.harness_openai import OpenAiRunner
+from core.agent_vision import VISION_TOOLS
 from core.ragbox_memory import RAGBOX_TOOLS
 from core.web_search import WEB_TOOLS
 
@@ -39,7 +40,7 @@ class EdgeAgentRunner:
     def __init__(self, manager, mqtt_host="127.0.0.1", mqtt_port=1883,
                  mqtt_ack_timeout=30, timeout=600, shared=None, env=None,
                  persona_manager=None, memory_manager=None, web_service=None,
-                 ragbox_service=None,
+                 ragbox_service=None, vision_service=None,
                  mqtt_user="", mqtt_password="", mqtt_ca="",
                  mqtt_cert="", mqtt_key=""):
         self.manager = manager
@@ -51,6 +52,8 @@ class EdgeAgentRunner:
         self.web_service = web_service
         # 外置记忆层（v2）：None = 未配置 RAGBox（不暴露 ragbox_locate/ragbox_chunk）
         self.ragbox_service = ragbox_service
+        # 视觉识图层（v2）：None = 未启用（不暴露 look_at_image）；VisionManager
+        self.vision_service = vision_service
         self.mqtt_host = mqtt_host
         self.mqtt_port = int(mqtt_port)
         self.mqtt_ack_timeout = int(mqtt_ack_timeout)
@@ -100,6 +103,7 @@ class EdgeAgentRunner:
             persona_manager=self.persona_manager,
             memory_manager=self.memory_manager, web_service=self.web_service,
             ragbox_service=self.ragbox_service,
+            vision_service=self.vision_service,
             mqtt_user=self.mqtt_user, mqtt_password=self.mqtt_password,
             mqtt_ca=self.mqtt_ca, mqtt_cert=self.mqtt_cert,
             mqtt_key=self.mqtt_key)
@@ -151,7 +155,7 @@ class EdgeAgentRunner:
             stream_events=False,
             interrupt=True,
             resume=True,
-            why_approval="比特 Agent 工具集固定（仅设备控制/长期记忆/联网搜索/外置记忆），无 shell/文件，无 HITL 审批循环",
+            why_approval="比特 Agent 工具集固定（仅设备控制/长期记忆/联网搜索/外置记忆/视觉识图），无 shell/文件，无 HITL 审批循环",
             why_token="比特 Agent 无执行端令牌拦截点",
             why_action_log="比特 Agent 无逐动作证据流",
         )
@@ -168,7 +172,7 @@ class EdgeAgentRunner:
     def _build_inner(self, profile):
         persona_fn = (self.persona_manager.current_prompt
                       if self.persona_manager is not None else None)
-        memory_fn = remember_fn = web_fn = rag_fn = None
+        memory_fn = remember_fn = web_fn = rag_fn = vision_fn = None
         extra_tools = []
         if self.memory_manager is not None:
             memory_fn = self.memory_manager.recall_text
@@ -180,6 +184,9 @@ class EdgeAgentRunner:
         if self.ragbox_service is not None:
             rag_fn = self.ragbox_service.run_tool
             extra_tools.extend(RAGBOX_TOOLS)
+        if self.vision_service is not None:
+            vision_fn = self.vision_service.run_tool
+            extra_tools.extend(VISION_TOOLS)
         tools = (TOOLS + extra_tools) if extra_tools else None
         common = dict(
             mqtt_host=self.mqtt_host, mqtt_port=self.mqtt_port,
@@ -188,7 +195,7 @@ class EdgeAgentRunner:
             shared=self._shared, summary=getattr(profile, "summary", False),
             persona_fn=persona_fn, tools=tools,
             memory_fn=memory_fn, remember_fn=remember_fn, web_fn=web_fn,
-            rag_fn=rag_fn,
+            rag_fn=rag_fn, vision_fn=vision_fn,
             mqtt_user=self.mqtt_user, mqtt_password=self.mqtt_password,
             mqtt_ca=self.mqtt_ca, mqtt_cert=self.mqtt_cert,
             mqtt_key=self.mqtt_key)

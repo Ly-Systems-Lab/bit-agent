@@ -18,6 +18,7 @@
 
 import io
 import os
+import shutil
 import struct
 import sys
 import tempfile
@@ -130,42 +131,52 @@ def test_platform():
     print("\n== 平台层：把字节取下来落盘 ==")
     png = make_png()
 
-    inc = fetch({"msgtype": "image", "image_key": "img_v3_abc", "dedupe_key": "om_1"},
-                FakeResp(png))
-    path = inc.get("image_local") or ""
-    check("成功取图：写入了 image_local", bool(path), path)
-    check("成功取图：文件真的存在", bool(path) and os.path.exists(path))
-    check("成功取图：大小对得上", inc.get("image_total") == len(png),
-          str(inc.get("image_total")))
-    check("成功取图：一律存 .bin（格式交给内核判）", path.endswith(".bin"), path)
-    check("成功取图：没有 image_error", not inc.get("image_error"),
-          str(inc.get("image_error")))
-    if path and os.path.exists(path):
-        with open(path, "rb") as f:
-            check("成功取图：内容逐字节一致", f.read() == png)
+    # 用隔离的临时目录：这个测试会真的调用 `_feishu_fetch_image()` 写盘，
+    # 不隔离就会把测试用假 PNG 写进用户的真实 %TEMP%\feishu-inbox 占掉保留名额。
+    orig_gettempdir = tempfile.gettempdir
+    iso = tempfile.mkdtemp(prefix="feishu-fetch-")
+    tempfile.gettempdir = lambda: iso
+    try:
+        inc = fetch({"msgtype": "image", "image_key": "img_v3_abc", "dedupe_key": "om_1"},
+                    FakeResp(png))
+        path = inc.get("image_local") or ""
+        check("成功取图：写入了 image_local", bool(path), path)
+        check("成功取图：文件真的存在", bool(path) and os.path.exists(path))
+        check("成功取图：写入隔离的临时目录", path.startswith(iso), path)
+        check("成功取图：大小对得上", inc.get("image_total") == len(png),
+              str(inc.get("image_total")))
+        check("成功取图：一律存 .bin（格式交给内核判）", path.endswith(".bin"), path)
+        check("成功取图：没有 image_error", not inc.get("image_error"),
+              str(inc.get("image_error")))
+        if path and os.path.exists(path):
+            with open(path, "rb") as f:
+                check("成功取图：内容逐字节一致", f.read() == png)
 
-    inc = fetch({"msgtype": "image", "image_key": "k", "dedupe_key": "m"},
-                FakeResp(None, code=234003, msg="file not exist"))
-    check("平台拒绝：记了 image_error（原样带 code/msg）",
-          "下载被拒" in (inc.get("image_error") or ""), str(inc.get("image_error")))
-    check("平台拒绝：没有 image_local", not inc.get("image_local"))
+        inc = fetch({"msgtype": "image", "image_key": "k", "dedupe_key": "m"},
+                    FakeResp(None, code=234003, msg="file not exist"))
+        check("平台拒绝：记了 image_error（原样带 code/msg）",
+              "下载被拒" in (inc.get("image_error") or ""), str(inc.get("image_error")))
+        check("平台拒绝：没有 image_local", not inc.get("image_local"))
 
-    inc = fetch({"msgtype": "image", "image_key": "k", "dedupe_key": "m"}, FakeResp(b""))
-    check("空响应体：报 0 字节", "空的" in (inc.get("image_error") or ""),
-          str(inc.get("image_error")))
+        inc = fetch({"msgtype": "image", "image_key": "k", "dedupe_key": "m"}, FakeResp(b""))
+        check("空响应体：报 0 字节", "空的" in (inc.get("image_error") or ""),
+              str(inc.get("image_error")))
 
-    inc = fetch({"msgtype": "image", "image_key": "k", "dedupe_key": "m"},
-                raises=RuntimeError("network down"))
-    check("SDK 抛异常：收成 image_error（不往上抛）",
-          "network down" in (inc.get("image_error") or ""), str(inc.get("image_error")))
+        inc = fetch({"msgtype": "image", "image_key": "k", "dedupe_key": "m"},
+                    raises=RuntimeError("network down"))
+        check("SDK 抛异常：收成 image_error（不往上抛）",
+              "network down" in (inc.get("image_error") or ""), str(inc.get("image_error")))
 
-    inc = fetch({"msgtype": "image", "image_key": "", "dedupe_key": "m"})
-    check("缺字段：报缺 image_key", "缺 image_key" in (inc.get("image_error") or ""),
-          str(inc.get("image_error")))
+        inc = fetch({"msgtype": "image", "image_key": "", "dedupe_key": "m"})
+        check("缺字段：报缺 image_key", "缺 image_key" in (inc.get("image_error") or ""),
+              str(inc.get("image_error")))
 
-    inc = fetch({"msgtype": "image", "image_key": "k", "dedupe_key": "m"},
-                FakeResp(b"<html>403</html>"))
-    check("取回来的不是图片：这一层不判格式（交给内核）", bool(inc.get("image_local")))
+        inc = fetch({"msgtype": "image", "image_key": "k", "dedupe_key": "m"},
+                    FakeResp(b"<html>403</html>"))
+        check("取回来的不是图片：这一层不判格式（交给内核）", bool(inc.get("image_local")))
+    finally:
+        tempfile.gettempdir = orig_gettempdir
+        shutil.rmtree(iso, ignore_errors=True)
 
 
 def test_kernel():

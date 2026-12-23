@@ -22,7 +22,7 @@ import threading
 import time
 from datetime import datetime
 
-from common import log
+from common import log, prune_inbox_files
 
 # 群聊 `@` 在正文里是这种占位符，映射在 `message.mentions[].key`
 AT_PLACEHOLDER_HEAD = "@_user_"
@@ -235,6 +235,11 @@ class FeishuCodecMixin:
             inc["image_error"] = "落盘失败：%s" % e
             log.warning("[feishu][img] %s", inc["image_error"])
             return
+        # 临时图片收件目录只保留最近 30 张（清理失败不影响本次取图）
+        try:
+            prune_inbox_files(log_fn=log)
+        except Exception as e:                             # noqa: BLE001
+            log.warning("[feishu][img] 清理旧图片异常：%s", e)
         inc["image_local"] = path
         inc["image_total"] = len(data)
         inc["image_ext"] = ""

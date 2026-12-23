@@ -8,6 +8,8 @@
 
 import logging
 import os
+import stat
+import tempfile
 
 # ---------------- 常量 ----------------
 WS_URL = "wss://openws.work.weixin.qq.com"
@@ -75,6 +77,7 @@ DEFAULT_PERM_MODE = "dontAsk"
 
 # ---------------- Phase 4：常驻化 ----------------
 LOG_KEEP_DAYS = 14        # 按天日志保留天数（启动时清理）
+INBOX_KEEP_FILES = 30     # 聊天临时图片保留张数上限（wecom-inbox + feishu-inbox 合计）
 WATCHDOG_SEC = 20         # 看门狗巡检间隔
 STALE_RX_SEC = 90         # 订阅后多久没有任何帧就判定连接已死（心跳 30s，给 3 个周期）
 # ⚠️ 这两个是**基名**，不是最终名字：它们**都不在项目目录里**，是整台机器共用的
@@ -135,6 +138,70 @@ def cfg_int(key, default):
 def cfg_bool(key, default=True):
     v = cfg(key, "1" if default else "0").strip().lower()
     return v not in ("0", "false", "no", "off", "")
+
+INBOX_DIR_NAMES = ("wecom-inbox", "feishu-inbox")
+
+
+def prune_inbox_files(max_keep=None, base_dir=None, log_fn=None):
+    """聊天临时图片收件目录只保留最近 max_keep 张，更旧的删掉。
+
+    · 两个收件目录（`wecom-inbox` / `feishu-inbox`）**合计**计数，按文件 mtime
+      倒序保留（同 mtime 用路径兜底，结果稳定）；
+    · 只删普通文件（不跟符号链接、不动目录），删完顺手清掉空的日期子目录；
+    · `max_keep` 默认读 `CC_IMAGE_KEEP`，未配置用 `INBOX_KEEP_FILES`（30）；
+      `<= 0` 表示一张不留。单个文件删除失败只记日志，不影响其余清理。
+    返回 `(保留张数, 删除张数)`。
+    """
+    if max_keep is None:
+        max_keep = cfg_int("CC_IMAGE_KEEP", INBOX_KEEP_FILES)
+    try:
+        keep_n = max(0, int(max_keep))
+    except (TypeError, ValueError):
+        keep_n = INBOX_KEEP_FILES
+    base = base_dir or tempfile.gettempdir()
+    roots, entries = [], []
+    for name in INBOX_DIR_NAMES:
+        root = os.path.join(base, name)
+        roots.append(root)
+        if not os.path.isdir(root):
+            continue
+        for dirpath, _dirnames, filenames in os.walk(root):
+            for fn in filenames:
+                p = os.path.join(dirpath, fn)
+                try:
+                    st = os.lstat(p)
+                except OSError:
+                    continue
+                if not stat.S_ISREG(st.st_mode):
+                    continue
+                entries.append((st.st_mtime_ns, p))
+    entries.sort(key=lambda x: (x[0], x[1]), reverse=True)
+    deleted = 0
+    for _, p in entries[keep_n:]:
+        try:
+            os.remove(p)
+            deleted += 1
+        except OSError as e:
+            if log_fn:
+                log_fn.warning("[img] 清理旧图片失败 %s: %s", p, e)
+    # 空的日期子目录顺手收掉；根目录保留（后续还要往里写）
+    for root in roots:
+        if not os.path.isdir(root):
+            continue
+        for dirpath, _dirnames, _filenames in os.walk(root, topdown=False):
+            if dirpath == root:
+                continue
+            try:
+                if not os.listdir(dirpath):
+                    os.rmdir(dirpath)
+            except OSError:
+                pass
+    kept = min(len(entries), keep_n)
+    if deleted and log_fn:
+        log_fn.info("[img] 临时图片超过 %d 张，清理最旧的 %d 张（保留 %d 张）",
+                    keep_n, deleted, kept)
+    return kept, deleted
+
 
 def parse_list(s):
     """逗号分隔的 ID 列表 → 集合。**只认非空项**。

@@ -2204,6 +2204,9 @@ def test_image_messages():
             return False
 
     real_open = bc.urllib.request.urlopen
+    # 隔离落盘目录：别把测试假图写进用户真实 %TEMP%\wecom-inbox 占保留名额
+    orig_gettempdir = bc.tempfile.gettempdir
+    bc.tempfile.gettempdir = lambda: tmp
     saved_path = ""
     try:
         # ③ 下载 → 落盘 → 提示里带绝对路径
@@ -2270,6 +2273,7 @@ def test_image_messages():
             print("  ⏭ 没装 pycryptodome，跳过加密图用例")
     finally:
         bc.urllib.request.urlopen = real_open
+        bc.tempfile.gettempdir = orig_gettempdir
 
     # ⑤ 顺序：取图必须排在「空消息」早退之前
     #    （2026-11-12 真机踩到：图片正文本来就是空的 ⇒ 先撞上早退，

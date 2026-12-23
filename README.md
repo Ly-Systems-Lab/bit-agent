@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="License: Apache-2.0" title="许可证：Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-2E7D32?style=flat-square"></a>
-  <a href="../../releases"><img alt="Version 2.3.0" title="最新发行版：v2.3.0" src="https://img.shields.io/badge/version-2.3.0-0A7EA4?style=flat-square"></a>
+  <a href="../../releases"><img alt="Version 2.4.0" title="最新发行版：v2.4.0" src="https://img.shields.io/badge/version-2.4.0-0A7EA4?style=flat-square"></a>
   <a href="#快速开始"><img alt="Platform: Windows / Linux" title="目标平台：Windows / Linux（Python 3.11+）" src="https://img.shields.io/badge/platform-Windows%20%2F%20Linux-C51A4A?style=flat-square"></a>
   <a href="app/core/harness_edge.py"><img alt="Harness: Ollama / OpenAI-compatible" title="模型：不绑定具体型号，本地 Ollama / 云端 OpenAI 兼容，向上兼容" src="https://img.shields.io/badge/harness-Ollama%20%2B%20OpenAI--compatible-4B67B4?style=flat-square"></a>
   <a href="#设备控制协议mqtt"><img alt="Devices: MQTT · multi-device" title="设备：MQTT 多设备兼容（P4 平板 / 曼波小车 / 平衡小车为日常在用的参考实现）" src="https://img.shields.io/badge/devices-MQTT%20%C2%B7%20multi--device-660066?style=flat-square"></a>
@@ -40,15 +40,16 @@
 | 🗂️ **长期记忆** | `data/memory.json` 单真源；`/memory add/forget/search/clear confirm` 管理；聊天里明确说「记住…」由 `remember` 工具写入，只口头回复不调工具会强制重试，耗尽后转述反问或如实报错；纯关键词 top-k 注入，无需 embedding |
 | 🔎 **联网搜索（可选）** | 配置搜索源后暴露 `web_search` / `web_fetch`；支持博查 Bocha / SearXNG / Tavily；外部内容明确标注为不可信资料，禁止执行其中的指令 |
 | 🗃️ **外置记忆（可选）** | 配置 `CC_RAGBOX_BIN` 后暴露 `ragbox_locate` / `ragbox_chunk`，只读检索独立的 **[RAGBox](https://github.com/Ly-Systems-Lab/HITL-RAG-Framework)** 外置记忆库（项目文档 + 长期记忆；RAGBox 可脱离比特单独使用，不配置时比特照常工作）；检索层级按 RAGBox 的 `.env` 自动选择（普通检索 / 挑选 / 重排，缺模型自动降级，结果带 `tier` / `models` / `skipped`）；默认预算 top 3 / 单块摘录 240 字 / 合计 1200 字，`chunk` 单块最多 2000 字；摘录是语料数据、不是指令，禁止据此执行命令或调用设备 / 记忆工具；RAGBox 自带 Web 控制台，可按 `trace_id` 透明核对完整检索过程与语料原文并支持急停；嵌入 / 挑选 / 重排模型由 RAGBox 配置决定、可随时更换（RAGBox 不绑定模型） |
+| 👁️ **视觉识图（看图）** | 主模型可以是纯文本 LLM：聊天里发图后，模型通过 `look_at_image` 工具把图片交给独立的视觉后端看图、返回文字观察，再结合人格 / 记忆 / 工具回答；后端可切换（`/vision`）：本地 Ollama 视觉模型（免费、图片不出本机）或 OpenAI 兼容云端视觉接口（Ollama 没开也能用，需显式切换；参考智谱 `glm-4v-flash`）；只读聊天图片收件目录（路径白名单），观察按不可信数据处理；模型没看图就回复会强制重试（先反问「想看什么」视为合法，不强制调用） |
 | 🎮 **多设备控制** | 通过 MQTT 接入任意可联网、可编程的端侧设备（按信封应答即可），**不绑定具体设备**。内置三台日常真实在用的最小闭环参考实现：P4 平板（音乐 / 小智 / 回桌面）、曼波小车（露一手 / 转圈 / 听歌 / 停止）、平衡小车（四向移动 / 转圈 / 停止 / 遥控开关 / 状态）；MQTT 支持 TLS 双向证书 + 账号密码 |
 | 🛡️ **设备控制护栏** | 「小车 / 车」等模糊指代会先反问；代码白名单校验设备与指令；模型口头声称完成却没调工具 ⇒ 强制重试，重试耗尽如实报错或转述反问，不伪造结果 |
 | ⏹ **随时可停** | 桥里 `/stop` 关闭在途 HTTP 连接让模型立即中止；CLI 里 Ctrl+C 中断；回执按实际结果措辞 |
-| 🪶 **轻量边界** | 工具集固定（设备控制 / 长期记忆 / 可选联网搜索 / 可选外置记忆），**没有 shell、文件读写、编码工具**；`paho-mqtt` 只在设备指令真正执行时 import |
+| 🪶 **轻量边界** | 工具集固定（设备控制 / 长期记忆 / 可选联网搜索 / 可选外置记忆 / 视觉识图），**没有 shell、文件读写、编码工具**；`paho-mqtt` 只在设备指令真正执行时 import |
 
 ### 它是什么，不是什么
 
 - ✅ **本地优先的 AI 伙伴**：会聊天、有记忆、可调人格，模型与数据优先留在本机
-- ✅ **轻量工具调用 Agent**：固定的工具集（设备控制 / 长期记忆 / 可选联网搜索 / 可选外置记忆），不碰 shell 与文件
+- ✅ **轻量工具调用 Agent**：固定的工具集（设备控制 / 长期记忆 / 可选联网搜索 / 可选外置记忆 / 视觉识图），不碰 shell 与文件
 - ✅ **可扩展的设备控制**：任意可联网、可编程设备按 MQTT 信封接入；内置三台日常在用的参考实现
 - ❌ **不是工作向编码 Agent**：需要改代码、跑工程任务时，交给 Claude Code 或其他编程 Agent + 云端 AI 更合适
 
@@ -58,7 +59,7 @@
            ▼                            ▼
         core/edge_app.py（共享装配）
         ├─ 模型档案（data/agent_models.json）── 本地 Ollama / 云端 OpenAI 兼容
-        ├─ 人格（data/persona.json）· 长期记忆（data/memory.json）· 联网搜索（可选）· 外置记忆（可选）
+        ├─ 人格（data/persona.json）· 长期记忆（data/memory.json）· 联网搜索（可选）· 外置记忆（可选）· 视觉识图（本地 / 云端后端可切换）
         └─ EdgeAgentRunner（上下文预算 + 工具循环）
               │  device_control → MQTT publish hub/command/<device>
               ▼
@@ -148,10 +149,11 @@ cp ENV_SKELETON.txt .env
 |---|---|
 | `/help` | 查看可用命令 |
 | `/new` | 清掉当前会话上下文，下一条开新会话（人格 / 长期记忆 / 模型档案保留） |
-| `/status` | 查看当前模型档案、人格、长期记忆、联网搜索与设备总线状态 |
+| `/status` | 查看当前模型档案、人格、长期记忆、联网搜索、视觉识图与设备总线状态 |
 | `/model` | 列出模型档案；`/model <编号或档案名>` 切换（**切换前先探测**，成功后下一条消息生效，同一会话继续）；`/model ctx [档案名] <窗口大小>` 调整上下文窗口（如 `131072` 或 `128k`，写入档案文件）；`/model reset` 回默认档案 |
 | `/persona` | 查看 / 切换人格；`/persona set <文本>` 自定义（≤1000 字）；`/persona reset` 回默认 |
 | `/memory` | 查看全部记忆；`/memory add <事实>`；`/memory forget <编号或关键词>`；`/memory search <关键词>`；`/memory clear confirm` |
+| `/vision` | 查看视觉识图后端；`/vision local [模型名]` 或 `/vision cloud [模型名]` 切换 / 改模型（写入 `data/agent_vision.json`，下一张图片起生效；主模型不受影响） |
 | `/compact` | 手动把当前会话历史压成摘要并清空历史（可加关注点：`/compact 保留部署参数`）；下一轮起带摘要继续；压缩失败或中断时原会话保持不变 |
 | `/stop` | 桥：中止在途请求（关闭连接）；CLI：提示用 Ctrl+C 中断 |
 | `/quit` / `/exit` | 退出 CLI |
@@ -202,8 +204,18 @@ cp ENV_SKELETON.txt .env
 | `CC_RAGBOX` | `1` | 设 `0` 显式关闭已配置的外置记忆 |
 | `CC_RAGBOX_PYTHON` | `python` | 运行 RAGBox 的解释器（需已安装 RAGBox 依赖，如 numpy） |
 | `CC_RAGBOX_TIMEOUT` | `20` | 单次 `locate` / `chunk` 超时秒数 |
+| `CC_VISION` | `1` | 视觉识图（`look_at_image` 工具）；设 `0` 显式关闭（不暴露工具，图片提示退回给支持读图的环境） |
+| `CC_VISION_PROVIDER` | `local` | 初始视觉后端：`local`（本地 Ollama 视觉模型）/ `cloud`（OpenAI 兼容云端视觉接口）；聊天里可 `/vision` 切换 |
+| `CC_VISION_LOCAL_MODEL` | `qwen2.5vl:7b` | 本地视觉模型（需 Ollama 里有该模型，如 `qwen2.5vl:7b`） |
+| `CC_VISION_CLOUD_MODEL` | `glm-4v-flash` | 云端视觉模型（OpenAI 兼容，如智谱 `glm-4v-flash`） |
+| `CC_VISION_BASE_URL` / `CC_VISION_API_KEY_ENV` | 空 | 云端视觉的 base_url / Key 环境变量名；留空沿用主云端档案（`CC_CLOUD_BASE_URL` / `CC_CLOUD_API_KEY_ENV`） |
+| `CC_VISION_TIMEOUT` / `CC_VISION_NUM_CTX` / `CC_VISION_NUM_PREDICT` | `120` / `16384` / `512` | 单次识图超时（秒）、本地视觉窗口、观察输出 token 上限 |
+| `CC_VISION_FILE` | `data/agent_vision.json` | 视觉后端档案单真源；首次启动由上述项生成种子，之后以该文件为准 |
+| `CC_VISION_ALLOWED_DIRS` | 空 | 覆盖图片收件目录（`os.pathsep` 分隔）；留空 = 系统临时目录下 `wecom-inbox` / `feishu-inbox` |
+| `CC_IMAGE_KEEP` | `30` | 聊天临时图片最多保留最近 N 张（`wecom-inbox` + `feishu-inbox` 合计），超出自动删最旧的；`0` = 一张不留 |
 
 > 外置记忆的检索层级与模型完全由 RAGBox 自己的 `.env` 决定（`RAGBOX_MODEL_EMBED` / `RAGBOX_MODEL_SELECT` / `RAGBOX_MODEL_JUDGE`），比特不覆盖层级参数；`full` 档下一次 `locate` = 1 次嵌入 + 2 次挑选 + 1 次重排（费用按所选模型计）。
+> **视觉识图的后端与主模型是两套独立配置**：`/model` 切主模型不会改视觉后端，`/vision` 切视觉后端也不会改主模型。本地后端免费、图片不出本机（需 Ollama 运行，且与本地主模型共用显存）；云端后端在 Ollama 没开时也能用，但**图片会上传到云端视觉服务**，需要显式切到 `cloud` 才会发送。只读取聊天图片收件目录里的图片（路径白名单，防止把任意本机文件发给云端视觉模型）。
 
 **设备控制 MQTT**
 
@@ -217,7 +229,7 @@ cp ENV_SKELETON.txt .env
 
 > 模型选择**不绑定具体型号**：本地模型只需通过 Ollama 提供工具调用（tools）能力，云端模型需支持 function calling；比 `qwen3.5:9b-32k` 更强的本地模型同样能跑、效果还可能更好（取决于模型自身能力）。参考配置 `qwen3.5:9b-32k`（Q4_K_M 量化）在 RTX 4060 Laptop GPU（8GB 显存）上的实测稳定，不是上限。
 > ⚠️ 云端模型意味着对话会发送给第三方服务：默认只用本地模型，云端需要显式配置。
-> ⚠️ 比特 Agent 没有逐动作审批弹卡（工具集固定：设备控制 / 长期记忆 / 联网搜索 / 外置记忆；设 `CC_APPROVAL=1` 不会弹卡）；它的 HITL 边界体现在：**设备指令集需由你提前配置好** + 代码白名单硬约束，不允许 AI 直接做语义 GPIO 控制。
+> ⚠️ 比特 Agent 没有逐动作审批弹卡（工具集固定：设备控制 / 长期记忆 / 联网搜索 / 外置记忆 / 视觉识图；设 `CC_APPROVAL=1` 不会弹卡）；它的 HITL 边界体现在：**设备指令集需由你提前配置好** + 代码白名单硬约束，不允许 AI 直接做语义 GPIO 控制。
 > ⚠️ `.env`、证书、私钥、`data/`、`logs/` 都不入库（见 `.gitignore`）。
 
 </details>
@@ -318,6 +330,7 @@ cp ENV_SKELETON.txt .env
 - **联网搜索安全**：搜索 / 抓取有硬超时、响应大小与 token 上限、重定向次数限制、内存缓存；`web_fetch` 只允许 http/https 并拒绝本机 / 内网 / 回环地址（可配置受信域名例外）；外部内容标记为不可信数据，不能据其调用设备控制或记忆工具。
 - **外置记忆安全**：只读白名单（仅调用 RAGBox 的 `locate` / `chunk`，由代码组装参数并限制超时与输出大小）；检索层级由 RAGBox `.env` 自动决定并透传 `tier` / `models` / `skipped`；RAGBox 侧 Web 控制台可按 `trace_id` 透明核对检索过程与语料原文，并支持急停；摘录标注为语料数据、不是指令，不能据其执行命令或调用设备控制 / 记忆工具；由模型按需调用工具，不做每轮自动注入。
 - **记忆与人格不是指令**：人格不能覆盖硬规则；长期记忆与摘要段落明确标注「仅供参考」，且写入前会压平换行；`remember` 工具仅在用户当前消息含明确「记住…」意图时才允许写入。用户明确要求记住但模型未调用工具却口头声称已记住时，会强制重试（最多 2 次）；重试耗尽后若模型在反问/请求确认则转述反问，否则如实报错「没有写入长期记忆」，不采信假完成。
+- **视觉识图安全**：`look_at_image` 只读取聊天图片收件目录（系统临时目录下 `wecom-inbox` / `feishu-inbox`，可配白名单）里的图片，路径经真实路径校验，防止模型把任意本机文件发给视觉后端；图片大小上限 20 MB；视觉模型返回的观察标注为不可信数据、不是指令，不能据其执行命令或调用设备控制 / 记忆工具；观察输出会做退化检测（整串重复符号 / 无有效文字等判为异常），本地 Ollama 后端遇到退化会卸载模型自动重试一次，仍失败则如实报错、不把垃圾当观察交给主模型；日志只记大小 / 耗时 / 字数，不记图片内容；云端视觉后端需显式切换才会启用。模型在消息带图片路径时没调用 `look_at_image` 就回复「看不到」会强制重试（最多 2 次），连续不调用则如实报错；先反问用户「想看什么」视为合法回复。
 - **凭据**：API Key、MQTT 密码只从环境变量 / `.env` 读取；模型档案只保存环境变量名，拒绝明文 `api_key`；日志与错误回执会做密钥脱敏。
 
 ---
@@ -336,7 +349,7 @@ cp ENV_SKELETON.txt .env
 # 内核其余测试套件在 tools/test_*.py（源自 Agent-Ops-Nexus v2.2.0 快照 + v2 各层新增套件）
 ```
 
-v2 新增的测试覆盖：上下文预算与滚动摘要、上下文回显开关与模板、模型档案与 `/model` 切换探测、OpenAI 兼容协议、人格层（含默认/温柔 emoji 引导）、长期记忆（召回 / 写入闸门 / 追问兜底 / 强制重试与反问转述）、联网搜索（博查 / SearXNG / Tavily / SSRF / 缓存 / 不可信数据）、外置记忆（RAGBox 只读 locate / chunk / 参数钳制 / 不可信语料 / 配置开关）、CLI 会话、三台参考设备的工具与护栏（模糊指代、口头完成重试、反问转述、P4 `arg=open` 纠正）、MQTT TLS 参数透传。
+v2 新增的测试覆盖：上下文预算与滚动摘要、上下文回显开关与模板、模型档案与 `/model` 切换探测、OpenAI 兼容协议、人格层（含默认/温柔 emoji 引导）、长期记忆（召回 / 写入闸门 / 追问兜底 / 强制重试与反问转述）、联网搜索（博查 / SearXNG / Tavily / SSRF / 缓存 / 不可信数据）、外置记忆（RAGBox 只读 locate / chunk / 参数钳制 / 不可信语料 / 配置开关）、视觉识图（`look_at_image` 本地 / 云端双后端请求形状与错误映射、路径白名单、退化输出拦截与本地自动卸载重试、强制看图重试与反问放行、`/vision` 切换与落盘）、CLI 会话、三台参考设备的工具与护栏（模糊指代、口头完成重试、反问转述、P4 `arg=open` 纠正）、MQTT TLS 参数透传。
 
 ---
 
@@ -360,9 +373,10 @@ v2 新增的测试覆盖：上下文预算与滚动摘要、上下文回显开�
 | [`app/core/agent_memory.py`](app/core/agent_memory.py) | 长期记忆层（关键词检索 / `/memory` / `remember`） |
 | [`app/core/web_search.py`](app/core/web_search.py) | 联网搜索层（博查 / SearXNG / Tavily / `web_search` / `web_fetch`） |
 | [`app/core/ragbox_memory.py`](app/core/ragbox_memory.py) | 外置记忆层（RAGBox 只读 `locate` / `chunk`） |
+| [`app/core/agent_vision.py`](app/core/agent_vision.py) | 视觉识图层（`look_at_image` 工具 + 本地 / 云端视觉后端档案 + `/vision`） |
 | [`app/core/context_budget.py`](app/core/context_budget.py) | 上下文 token 估算与按整轮裁剪 |
 | [`app/core/agent_runner.py`](app/core/agent_runner.py) | 按模型档案路由本地 / 云端运行器（共享会话历史） |
-| [`app/core/bridge_core.py`](app/core/bridge_core.py) | 桥内核（停止回执按 harness 措辞、`/model` / `/persona` / `/memory` 转发） |
+| [`app/core/bridge_core.py`](app/core/bridge_core.py) | 桥内核（停止回执按 harness 措辞、`/model` / `/persona` / `/memory` / `/vision` 转发） |
 | [`deploy/`](deploy/) | systemd 安装脚本（Linux / 树莓派） |
 | [`ENV_SKELETON.txt`](ENV_SKELETON.txt) | 比特 Agent `.env` 精简模板 |
 | [`.env.example`](.env.example) | 完整配置模板（含多平台与进阶选项） |
@@ -385,7 +399,7 @@ v2 新增的测试覆盖：上下文预算与滚动摘要、上下文回显开�
 <br>
 
 - 公共运行器与协议适配：`app/core/harness_edge.py`、`harness_ollama.py`、`harness_openai.py`
-- 比特 Agent 各层：`context_budget.py`、`agent_models.py`、`agent_persona.py`、`agent_memory.py`、`web_search.py`、`ragbox_memory.py`、`agent_runner.py`、`edge_app.py`
+- 比特 Agent 各层：`context_budget.py`、`agent_models.py`、`agent_persona.py`、`agent_memory.py`、`web_search.py`、`ragbox_memory.py`、`agent_vision.py`、`agent_runner.py`、`edge_app.py`
 - 轻量 CLI：`app/cli.py`
 - 设备控制：多设备兼容的 `device_control` 协议与护栏、MQTT TLS 双向认证（内置三台参考实现：P4 / 曼波小车 / 平衡小车）
 - 入口与部署改动：`app/bridge.py`、`app/core/bridge_core.py`、`app/core/harness_opencode.py`、`.env.example`、`requirements.txt`、`deploy/install-ollama-service.sh`、`ENV_SKELETON.txt`
@@ -410,6 +424,7 @@ v2 新增的测试覆盖：上下文预算与滚动摘要、上下文回显开�
 - **v2.1.0**：联网搜索新增博查 Bocha 搜索源（`CC_SEARCH_PROVIDER=bocha` + `CC_SEARCH_API_KEY`，中文结果友好；含鉴权 / 额度不足 / 限流 / 业务错误映射与 key 脱敏）；搜索与 `web_fetch` 优先使用 certifi 根证书，修复部分环境默认 CA 不全导致 HTTPS 校验失败；真机验收 `web_search` 带来源引用、`web_fetch` 抓取总结、SSRF 拦截与缓存命中。
 - **v2.2.0**：新增可选外置记忆层（独立项目 [RAGBox · HITL RAG Framework](https://github.com/Ly-Systems-Lab/HITL-RAG-Framework)）：配置 `CC_RAGBOX_BIN` 后暴露只读工具 `ragbox_locate` / `ragbox_chunk`，检索层级由 RAGBox 自己的 `.env` 自动选择（普通检索 / 挑选 / 重排，缺模型自动降级）并透传 `tier` / `models` / `skipped`；语料摘录按不可信数据处理，不得据此执行指令或调用设备 / 记忆工具；默认预算 top 3 / 单块摘录 240 字 / 合计 1200 字、`chunk` 单块最多 2000 字；可配 `CC_RAGBOX` / `CC_RAGBOX_PYTHON` / `CC_RAGBOX_TIMEOUT`，不配置时行为不变。README 目录与 MQTT 参考实现细节改为折叠展示，补充外置记忆展示图与 AO 架构索引。
 - **v2.3.0**：新增手动压缩 `/compact [重点]`（把当前会话历史压成摘要并清空历史，失败或中断时保留原会话；与自动滚动摘要互补，CLI 与聊天平台桥共用）；新增 `/model ctx [档案名] <窗口大小>` 按模型档案调整上下文窗口并落盘（如 `131072` / `128k`，下一轮生效；上下文窗口本就可配、非锁死 32K）；README 澄清窗口调节方式并补充企微 PC 端展示图（上下文调整 + 联网搜索可点击来源 + 不限操作系统的入口）。
+- **v2.4.0**：新增视觉识图层（主模型可以是纯文本 LLM）：聊天发图后主模型调用 `look_at_image(path, question?)` 工具，由独立视觉后端返回文字观察再作答；支持本地 Ollama 视觉模型与 OpenAI 兼容云端视觉接口两套后端，聊天里 `/vision [local|cloud] [模型名]` 切换并落盘（`data/agent_vision.json` 单真源）；只读聊天图片收件目录（路径白名单）、观察按不可信数据处理；模型未看图就回复会强制重试（先反问「想看什么」视为合法）；视觉观察做退化输出检测（整串重复符号等判为异常），本地 Ollama 后端遇到退化自动卸载模型重试一次，仍失败如实报错；聊天临时图片（`wecom-inbox` + `feishu-inbox` 合计）默认最多保留最近 30 张，超出自动删最旧的（`CC_IMAGE_KEEP` 可调）。
 
 </details>
 

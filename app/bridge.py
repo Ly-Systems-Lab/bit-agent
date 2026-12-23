@@ -62,7 +62,8 @@ from common import (  # noqa: F401  （常量与配置）
     STREAM_LATCH_SEC, STREAM_LIMIT, STREAM_MAX_SEC, TASK_NAME, WATCHDOG_SEC,
     WS_URL, bridge_instance, bridge_instance_problem, cfg, cfg_bool, cfg_int,
     default_approval_dir, gate_shim_dir, load_env, log, mutex_name, parse_labels,
-    parse_list, read_version, task_name, whitelist_gate, write_gate_shims,
+    parse_list, prune_inbox_files, read_version, task_name, whitelist_gate,
+    write_gate_shims,
 )
 from host import (  # noqa: F401  （宿主基建）
     DailyFileHandler, _autostart_xml, _schtasks, _xml_escape,
@@ -519,6 +520,11 @@ def main():
     args = ap.parse_args()
 
     setup_logging(args.verbose)
+    # 启动时也清一次收件目录（上次运行可能已超过上限）
+    try:
+        prune_inbox_files(log_fn=log)
+    except Exception as e:                                 # noqa: BLE001
+        log.warning("[img] 启动清理旧图片异常：%s", e)
 
     # 这三个子命令不连平台，先处理掉，免得被后面的凭据检查挡住
     if args.install_autostart:

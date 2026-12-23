@@ -77,6 +77,17 @@ CC_OLLAMA_NUM_PREDICT=512
 # CC_RAGBOX_PYTHON=python
 # CC_RAGBOX_TIMEOUT=20
 
+# 可选：视觉识图（默认启用；发图后模型用 look_at_image 工具看图；聊天里 `/vision` 切换后端）
+# 本地后端 = Ollama 视觉模型（需 Ollama 里有该模型，如 qwen2.5vl:7b；免费、图片不出本机）
+# 云端后端 = OpenAI 兼容视觉接口（如 glm-4v-flash；base_url / Key 环境变量缺省沿用主云端档案）
+# CC_VISION=1
+# CC_VISION_PROVIDER=local
+# CC_VISION_LOCAL_MODEL=qwen2.5vl:7b
+# CC_VISION_CLOUD_MODEL=glm-4v-flash
+# CC_VISION_TIMEOUT=120
+# 聊天临时图片最多保留最近 N 张（wecom-inbox + feishu-inbox 合计，超了删最旧的；0 = 一张不留）
+# CC_IMAGE_KEEP=30
+
 # 云端副线参考（OpenAI 兼容）：智谱 https://open.bigmodel.cn/api/paas/v4 + glm-4-flash；
 # 百炼 https://dashscope.aliyuncs.com/compatible-mode/v1 + qwen；混元 Lite 已停服。
 

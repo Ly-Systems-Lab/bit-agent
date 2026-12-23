@@ -23,6 +23,7 @@ from core.agent_models import (
     AgentModelManager, default_profile_id, profiles_from_env)
 from core.agent_persona import PersonaManager
 from core.agent_runner import EdgeAgentRunner
+from core.agent_vision import vision_manager_from_env
 from core.ragbox_memory import ragbox_service_from_env
 from core.web_search import search_service_from_env
 
@@ -36,6 +37,7 @@ class EdgeApp:
     memory_manager: MemoryManager
     web_service: object
     ragbox_service: object
+    vision_service: object
     runner: EdgeAgentRunner
 
 
@@ -49,7 +51,9 @@ def build_edge_agent(get, get_int, get_bool=None, env=None, root=None,
       （控制面常见的 `CC_HARNESS=claude` 落到本地主线，不拒绝启动）。
     · 人格 / 长期记忆：各自单真源 JSON；联网搜索：配置了 `CC_SEARCH_PROVIDER`
       才构造，否则 `None`（不暴露 web_search/web_fetch）；外置记忆：配置了
-      `CC_RAGBOX_BIN` 才构造，否则 `None`（不暴露 ragbox_locate/ragbox_chunk）。
+      `CC_RAGBOX_BIN` 才构造，否则 `None`（不暴露 ragbox_locate/ragbox_chunk）；
+      视觉识图：默认构造（本地/云端视觉后端，`CC_VISION=0` 可关闭），
+      不启用时不暴露 look_at_image。
     """
     root = root or ROOT
     env = ENV if env is None else env
@@ -75,6 +79,11 @@ def build_edge_agent(get, get_int, get_bool=None, env=None, root=None,
     web_service = search_service_from_env(get, get_int, get_bool, env=env)
     ragbox_service = ragbox_service_from_env(
         get, get_int, get_bool, root=root)
+    # 视觉识图：默认启用（CC_VISION=0 关闭）；云端视觉的 base_url / Key 环境变量
+    # 缺省时沿用主云端模型档案（`/model` 那边同一个云端配置）。
+    vision_service = vision_manager_from_env(
+        get, get_int, get_bool, env=env, root=root,
+        fallback_cloud=model_manager.get("cloud"))
 
     def _mqtt_path(key):
         v = (get(key, "") or "").strip()
@@ -88,6 +97,7 @@ def build_edge_agent(get, get_int, get_bool=None, env=None, root=None,
         memory_manager=memory_manager,
         web_service=web_service,
         ragbox_service=ragbox_service,
+        vision_service=vision_service,
         mqtt_host=get("CC_MQTT_HOST", "127.0.0.1"),
         mqtt_port=get_int("CC_MQTT_PORT", 1883),
         timeout=get_int("CC_TIMEOUT_SEC", 600),
@@ -102,4 +112,5 @@ def build_edge_agent(get, get_int, get_bool=None, env=None, root=None,
                    persona_manager=persona_manager,
                    memory_manager=memory_manager,
                    web_service=web_service,
-                   ragbox_service=ragbox_service, runner=runner)
+                   ragbox_service=ragbox_service,
+                   vision_service=vision_service, runner=runner)

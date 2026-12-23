@@ -17,7 +17,7 @@ import uuid
 from datetime import datetime
 
 from common import (APPROVAL_POLL_SEC, PROGRESS_HEARTBEAT_SEC, cfg, cfg_int,
-                    knob, log)
+                    knob, log, prune_inbox_files)
 from core import (audit, audit_llm, children as children_mod, context_footer,
                   criteria, modes, scope_token, task_flow)
 from core.ledger import (LIGHT_TEXT_CLIP, Ledger, LedgerError, iso,
@@ -2206,6 +2206,22 @@ class CoreMixin:
             return f"⚠️ 处理 `/memory` 时出错：{type(e).__name__}: {e}"
 
 
+    # -- /vision：比特 Agent 视觉识图层（Agent 层单真源 data/agent_vision.json）--
+
+    def _vision_command(self, arg, userid):
+        """`/vision` 是 Agent 层原生能力（与 `/persona` 同理，控制面只转发）。"""
+        runner = getattr(self, "runner", None)
+        vm = getattr(runner, "vision_service", None) if runner is not None else None
+        if vm is None:
+            return ("当前 harness 没有启用比特 Agent 视觉识图层"
+                    "（仅比特 Agent 的本地 / 云端 harness 支持；Claude / OpenCode 的"
+                    "读图由它们自己的工具负责）。")
+        try:
+            return vm.command(arg, actor=userid)
+        except Exception as e:                     # noqa: BLE001
+            log.exception("[vision] /vision 处理失败")
+            return f"⚠️ 处理 `/vision` 时出错：{type(e).__name__}: {e}"
+
     # -- /compact：比特 Agent 手动压缩当前会话上下文（Agent 层原生能力）--
 
     def _compact_async(self, arg, chatid, chat_type, userid, response_url):
@@ -3481,10 +3497,20 @@ class CoreMixin:
                 f.write(data)
         except OSError as e:
             return "", f"落盘失败：{e}"
+        # 临时图片收件目录只保留最近 30 张（清理失败不影响本次识图）
+        try:
+            prune_inbox_files(log_fn=log)
+        except Exception as e:                             # noqa: BLE001
+            log.warning("[img] 清理旧图片异常：%s", e)
 
         log.info("[img] 已落盘 %s（%d B，%d ms，host=%s）",
                  path, total, (time.time() - t0) * 1000, host)
         return self._image_file_prompt(path, total, ext, caption), ""
+
+    def _vision_tool_enabled(self):
+        """当前 Runner 是否带比特 Agent 视觉识图工具（look_at_image）。"""
+        r = getattr(self, "runner", None)
+        return getattr(r, "vision_service", None) is not None
 
     def _image_file_prompt(self, path, total, ext, caption=""):
         """把"已经落盘的那张图"写成一段给模型的提示。**两种来源共用**。
@@ -3493,18 +3519,29 @@ class CoreMixin:
         · 飞书：回调里**没有直链**，只有 `image_key` ⇒ 平台层用开放平台 API
           下载后落盘，再调这里（见平台层的取图实现）
         """
-        # ⚠️ 提示语**不能写死某个 harness 的工具名**（2026-11-12 取长补短）：
-        #    Claude Code 里读图是 `Read`，DSH 里是 `read_image`，写错工具名会让模型
-        #    白白试错一轮。这里主句只说"你自己的读图工具"，名字降为**例子**。
-        #    而且「能不能真看见」取决于**模型是否声明支持图像输入** ——
-        #    不支持时那个工具会明确报错，所以这里**不承诺**"一定能看清"。
-        hint = (f"[用户在聊天里发来一张图片，已存到本机：{path}"
-                f"（{total / 1024:.0f} KB，{ext[1:].upper()}）。"
-                f"请先用你自己的读图工具打开它看清楚，再回应用户"
-                f"（不同运行环境里名字不同，例如 `Read` 或 `read_image`）。"
-                f"如果你的运行环境或模型不支持图像输入，那个工具会明确报错 —— 那就如实说"
-                f"「我看不到图片内容」、请用户补充文字描述；不要凭文件名或上下文猜图片内容。"
-                f"如果用户除了图片没写别的，就说明你看到了什么、并问他想让你做什么。]")
+        if self._vision_tool_enabled():
+            # 比特 Agent（ollama / openai harness）：主模型可能是纯文本 LLM，
+            # 识图由 `look_at_image` 工具（视觉后端）完成 —— 提示直接点名该工具。
+            hint = (f"[用户在聊天里发来一张图片，已存到本机：{path}"
+                    f"（{total / 1024:.0f} KB，{ext[1:].upper()}）。"
+                    f"请先调用 look_at_image 工具（path 参数原样填这个路径）"
+                    f"看清图片内容，再回应用户。不要说自己看不到图片，也不要凭文件名"
+                    f"或上下文猜图片内容；如果工具返回失败，就如实告诉用户看不了及原因。"
+                    f"如果用户只发了图片、没说想让你做什么，可以先用一句话简述看到了"
+                    f"什么、再问他想让你做什么；也可以先反问他想看什么。]")
+        else:
+            # ⚠️ 提示语**不能写死某个 harness 的工具名**（2026-11-12 取长补短）：
+            #    Claude Code 里读图是 `Read`，DSH 里是 `read_image`，写错工具名会让模型
+            #    白白试错一轮。这里主句只说"你自己的读图工具"，名字降为**例子**。
+            #    而且「能不能真看见」取决于**模型是否声明支持图像输入** ——
+            #    不支持时那个工具会明确报错，所以这里**不承诺**"一定能看清"。
+            hint = (f"[用户在聊天里发来一张图片，已存到本机：{path}"
+                    f"（{total / 1024:.0f} KB，{ext[1:].upper()}）。"
+                    f"请先用你自己的读图工具打开它看清楚，再回应用户"
+                    f"（不同运行环境里名字不同，例如 `Read` 或 `read_image`）。"
+                    f"如果你的运行环境或模型不支持图像输入，那个工具会明确报错 —— 那就如实说"
+                    f"「我看不到图片内容」、请用户补充文字描述；不要凭文件名或上下文猜图片内容。"
+                    f"如果用户除了图片没写别的，就说明你看到了什么、并问他想让你做什么。]")
         if (caption or "").strip():
             hint += f"\n\n用户附言：{caption.strip()}"
         return hint
@@ -3995,6 +4032,17 @@ class CoreMixin:
                             self._memory_command(
                                 text.strip()[len("/memory"):].strip(), userid))
             return
+        # `/vision`：比特 Agent 视觉识图层（Agent 层原生能力，控制面只转发）。
+        # 只在带 vision_service 的 harness（比特 Agent）上拦截，其他 harness 保持原行为。
+        if (lowered == "/vision" or lowered.startswith("/vision ")
+                or lowered.startswith("/vision\t")):
+            _rv = getattr(self, "runner", None)
+            if _rv is not None and getattr(_rv, "vision_service", None) is not None:
+                self.plat_reply(response_url,
+                                self._vision_command(
+                                    text.strip()[len("/vision"):].strip(),
+                                    userid))
+                return
         # `/compact`：比特 Agent 手动压缩当前会话上下文（Agent 层原生能力）。
         # 只在支持 compact 的 harness 上拦截；Claude / OpenCode 等保持原行为。
         if (lowered == "/compact" or lowered.startswith("/compact ")

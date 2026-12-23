@@ -131,7 +131,8 @@ class OpenAiRunner(EdgeRunner):
                  num_ctx=32768, num_predict=1024, timeout=600,
                  mqtt_ack_timeout=30, shared=None, summary=False,
                  persona_fn=None, tools=None, memory_fn=None, remember_fn=None,
-                 web_fn=None, rag_fn=None, mqtt_user="", mqtt_password="",
+                 web_fn=None, rag_fn=None, vision_fn=None,
+                 mqtt_user="", mqtt_password="",
                  mqtt_ca="", mqtt_cert="", mqtt_key=""):
         super().__init__(
             model=model, mqtt_host=mqtt_host, mqtt_port=mqtt_port,
@@ -139,6 +140,7 @@ class OpenAiRunner(EdgeRunner):
             mqtt_ack_timeout=mqtt_ack_timeout, shared=shared, tools=tools,
             summary=summary, persona_fn=persona_fn, memory_fn=memory_fn,
             remember_fn=remember_fn, web_fn=web_fn, rag_fn=rag_fn,
+            vision_fn=vision_fn,
             mqtt_user=mqtt_user, mqtt_password=mqtt_password,
             mqtt_ca=mqtt_ca, mqtt_cert=mqtt_cert, mqtt_key=mqtt_key)
         self.base_url = normalize_base_url(base_url)
@@ -156,6 +158,7 @@ class OpenAiRunner(EdgeRunner):
             persona_fn=self._persona_fn, tools=self.tools,
             memory_fn=self._memory_fn, remember_fn=self._remember_fn,
             web_fn=self._web_fn, rag_fn=self._rag_fn,
+            vision_fn=self._vision_fn,
             mqtt_user=self.mqtt_user, mqtt_password=self.mqtt_password,
             mqtt_ca=self.mqtt_ca, mqtt_cert=self.mqtt_cert,
             mqtt_key=self.mqtt_key)
@@ -166,14 +169,16 @@ class OpenAiRunner(EdgeRunner):
     # —— 消息格式 ——
 
     def _build_messages(self, history, retry=False, summary="",
-                        device_retry=False, remember_retry=False):
+                        device_retry=False, remember_retry=False,
+                        vision_retry=False):
         """把规范历史编成 OpenAI chat/completions 的 messages（副本）。"""
         memory = self._memory_text_for(history)
         msgs = [{"role": "system",
                  "content": self._system_prompt_for(
                      retry, summary, memory=memory,
                      device_retry=device_retry,
-                     remember_retry=remember_retry)}]
+                     remember_retry=remember_retry,
+                     vision_retry=vision_retry)}]
         pending_ids = []
         seq = 0
         orphan = 0
@@ -226,7 +231,8 @@ class OpenAiRunner(EdgeRunner):
             else:
                 msgs.append({"role": role, "content": m.get("content") or ""})
         note = self._memory_user_note(memory)
-        retry_note = self._remember_retry_user_note(remember_retry)
+        retry_note = (self._remember_retry_user_note(remember_retry)
+                      + self._vision_retry_user_note(vision_retry))
         if note or retry_note:
             for i in range(len(msgs) - 1, -1, -1):
                 if (msgs[i].get("role") == "user"
