@@ -1596,18 +1596,12 @@ def test_stream_reply():
 def test_safety_defaults():
     """克隆下来直接跑的人，不该因为"忘了配"就把机器交出去。
 
-    这两条是**对外版**的安全默认值，必须被单测钉住，否则下次调参时会被无声改回去。
+    入口鉴权已统一交给平台后台（企微「可使用成员」/ 飞书「可用范围」/ Slack 工作区权限），
+    桥不再有本地白名单闸门；默认档位仍必须只读。
     """
-    print("\n== 安全默认值：白名单 fail-closed / 默认档位只读 ==")
+    print("\n== 安全默认值：入口鉴权在平台后台 / 默认档位只读 ==")
 
-    gate = bridge.whitelist_gate
-    r1 = gate("", False)
-    check("空白名单 ⇒ 拒绝启动", bool(r1), f"gate('',False)={r1!r}")
-    check("纯空格也算空", bool(gate("   ", False)))
-    check("拒绝原因里给了解决办法（提到 WECOM_ALLOW_ANYONE）",
-          bool(r1) and "WECOM_ALLOW_ANYONE" in r1)
-    check("填了白名单 ⇒ 放行", gate("zhangsan,lisi", False) is None)
-    check("显式 WECOM_ALLOW_ANYONE=1 ⇒ 放行", gate("", True) is None)
+    check("本地入口白名单闸门已移除", not hasattr(bridge, "whitelist_gate"))
 
     # 默认档位必须是**实测真拦得住**的那几个（tools/probe_permission_modes.py）：
     #   plan / dontAsk / manual 会拒；acceptEdits / auto / bypassPermissions 照样执行 Bash。
@@ -1692,11 +1686,9 @@ def test_review_fixes():
     print("\n== 外部复核 9 条：逐条钉住 ==")
     ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-    # ① 白名单：只填逗号 == 没配（闸门与解析必须同一套判据）
-    check("闸门：', ,' ⇒ 拒绝启动", bridge.whitelist_gate(", ,", False) is not None)
-    check("闸门：', ,' + ALLOW_ANYONE ⇒ 放行", bridge.whitelist_gate(", ,", True) is None)
-    check("闸门：'u1, ,' ⇒ 放行", bridge.whitelist_gate("u1, ,", False) is None)
+    # ① 列表解析：只填逗号 == 空（入口白名单闸门已移除；该解析仍用于审批免卡名单等）
     check("解析：', ,' ⇒ 空集", bridge.parse_list(", ,") == set())
+    check("解析：'u1, ,' ⇒ {u1}", bridge.parse_list("u1, ,") == {"u1"})
 
     # ② 静态自检：Claude 到底会不会加载这个 hook
     tmp = tempfile.mkdtemp(prefix="ccbridge-review-")

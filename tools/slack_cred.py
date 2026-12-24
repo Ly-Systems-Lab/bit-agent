@@ -153,13 +153,7 @@ def main():
         ok, detail = check_bot(bot_token)
         print("    %s %s" % ("✅" if ok else "❌", detail))
 
-    print("\n[3] 白名单 SLACK_ALLOWED_USERIDS = %s"
-          % (env.get("SLACK_ALLOWED_USERIDS") or "（空）"))
-    if not env.get("SLACK_ALLOWED_USERIDS", "").strip() \
-            and env.get("SLACK_ALLOW_ANYONE", "").strip() != "1":
-        print("    ⚠️ 空且没有 SLACK_ALLOW_ANYONE=1 ⇒ 按 fail-closed 规则起不来。")
-        print("       自己的 member ID：Slack 头像 → Profile → ⋯ → Copy member ID")
-
+    print("\n入口鉴权由 Slack 工作区成员与 App 访问权限控制（桥不做本地 member ID 白名单）。")
     print()
     return 0
 

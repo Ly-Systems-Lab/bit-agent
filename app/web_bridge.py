@@ -16,7 +16,7 @@ import time
 
 from common import (
     DEFAULT_DB, MUTEX_NAME, PROGRESS_HEARTBEAT_SEC, ROOT, STALE_RX_SEC,
-    read_version, whitelist_gate,
+    read_version,
 )
 from host import acquire_single_instance, release_single_instance
 from web_config import make_getters
@@ -50,7 +50,9 @@ def _real_wecom_bridge_factory(ctx):
     cc_cwd_dm = root
     return bridge_mod.Bridge(
         get("WECOM_BOT_ID", ""), get("WECOM_BOT_SECRET", ""),
-        get("WECOM_ALLOWED_USERIDS", ""), get("WECOM_ALLOWED_CHATIDS", ""),
+        # 本地白名单已移除：入口鉴权由企微后台「可使用成员 / 可见范围」控制。
+        # 即使 `.env` 里残留旧的 WECOM_ALLOWED_USERIDS / WECOM_ALLOWED_CHATIDS 也不再生效。
+        "", "",
         get("WECOM_BOT_NAME", "比特"),
         store, runner, cc_cwd,
         gi("CHUNK_BYTES", 18000), gi("QUEUE_MAX", 20),
@@ -150,12 +152,6 @@ class WeComBridgeHost:
             secret = (get("WECOM_BOT_SECRET", "") or "").strip()
             if not bot_id or not secret:
                 raise BridgeError("缺少 WECOM_BOT_ID / WECOM_BOT_SECRET —— 请先在配置页填写企业微信机器人凭据")
-            refusal = whitelist_gate(
-                get("WECOM_ALLOWED_USERIDS", ""),
-                gb("WECOM_ALLOW_ANYONE", False),
-                key="WECOM_ALLOWED_USERIDS")
-            if refusal:
-                raise BridgeError(refusal)
             inst = (self._instance if self._instance is not None
                     else get("BRIDGE_INSTANCE", "")).strip()
             bad_chars = sorted({c for c in inst

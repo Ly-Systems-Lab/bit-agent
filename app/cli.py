@@ -5,8 +5,9 @@
 **定位**：与 `app/bridge.py`（企微 / 飞书 / Slack 入口）并列的第二种「薄入口」。
 两者通过 `core/edge_app.py` 装配出**同一套**比特 Agent 核心：模型档案（本地
 Ollama 主线 + 云端 OpenAI 兼容副线）、人格、长期记忆、联网搜索、外置记忆（RAGBox）、
-`EdgeAgentRunner`（工具固定为 device_control（P4/曼波小车/平衡小车）+ remember + web_search/web_fetch
-+ ragbox_locate/ragbox_chunk + look_at_image 视觉识图）。
+`EdgeAgentRunner`（工具：长期记忆 remember + 可选联网搜索 web_search/web_fetch
++ 可选外置记忆 ragbox_locate/ragbox_chunk + 视觉识图 look_at_image；
+设备控制 device_control 需配置并开启 CC_DEVICE_CONTROL 后才启用）。
 原生能力随时可被 AO 控制面接上（桥的 `/model` `/persona` `/memory` `/vision` 与这里
 调用的是同一套 manager.command）。
 
@@ -53,14 +54,15 @@ HELP_TEXT = """\
   /vision [local|cloud] [模型名]        查看 / 切换视觉识图后端（本地 Ollama / 云端视觉）
   /compact [重点]                      手动把当前会话压成摘要并清空历史（腾出上下文；可加关注点）
   /new                                 开新会话（清空当前对话上下文；人格 / 记忆 / 模型档案保留）
-  /status                              查看当前模型 / 人格 / 记忆 / 联网搜索 / 外置记忆 / 视觉识图 / 设备总线状态
+  /status                              查看当前模型 / 人格 / 记忆 / 联网搜索 / 外置记忆 / 视觉识图 / 设备控制状态
   /stop                                提示：运行中按 Ctrl+C 中断在途请求
   /quit  或  /exit                     退出
 
-其余文字作为对话发给模型；工具固定为 device_control（P4/曼波小车/平衡小车）+ remember（长期记忆）
+其余文字作为对话发给模型；工具：remember（长期记忆）
 + web_search / web_fetch（联网搜索，配置搜索源后才启用）
 + ragbox_locate / ragbox_chunk（外置记忆，配置 CC_RAGBOX_BIN 后才启用）
-+ look_at_image（视觉识图，默认启用；CC_VISION=0 可关闭）。"""
++ look_at_image（视觉识图，默认启用；CC_VISION=0 可关闭）
++ device_control（设备控制，默认关闭；配置 MQTT 并开启 CC_DEVICE_CONTROL 后启用）。"""
 
 
 def _new_session_id():
@@ -177,23 +179,32 @@ class CliSession:
         else:
             vision_line = "视觉识图：未启用（CC_VISION=0）"
         r = e.runner
-        tools = ["device_control"]
-        if e.memory_manager is not None:
-            tools.append("remember")
-        if ws is not None:
-            tools.extend(["web_search", "web_fetch"])
-        if rs is not None:
-            tools.extend(["ragbox_locate", "ragbox_chunk"])
-        if vs is not None:
-            tools.append("look_at_image")
-        tls_on = bool(getattr(r, "mqtt_ca", "") or getattr(r, "mqtt_cert", "")
-                      or getattr(r, "mqtt_key", ""))
-        sec = "TLS 双向证书" if tls_on else "明文"
-        if getattr(r, "mqtt_user", ""):
-            sec += f" · 用户 {r.mqtt_user}"
-        bus_line = (f"设备总线：MQTT {getattr(r, 'mqtt_host', '?')}:"
-                    f"{getattr(r, 'mqtt_port', '?')}（{sec}，"
-                    f"ack 超时 {getattr(r, 'mqtt_ack_timeout', '?')}s）")
+        fn = getattr(r, "enabled_tool_names", None)
+        if callable(fn):
+            tools = list(fn())
+        else:
+            tools = []
+            if getattr(r, "device_enabled", True):
+                tools.append("device_control")
+            if e.memory_manager is not None:
+                tools.append("remember")
+            if ws is not None:
+                tools.extend(["web_search", "web_fetch"])
+            if rs is not None:
+                tools.extend(["ragbox_locate", "ragbox_chunk"])
+            if vs is not None:
+                tools.append("look_at_image")
+        if getattr(r, "device_enabled", True):
+            tls_on = bool(getattr(r, "mqtt_ca", "") or getattr(r, "mqtt_cert", "")
+                          or getattr(r, "mqtt_key", ""))
+            sec = "TLS 双向证书" if tls_on else "明文"
+            if getattr(r, "mqtt_user", ""):
+                sec += f" · 用户 {r.mqtt_user}"
+            bus_line = (f"设备控制：已启用 · MQTT {getattr(r, 'mqtt_host', '?')}:"
+                        f"{getattr(r, 'mqtt_port', '?')}（{sec}，"
+                        f"ack 超时 {getattr(r, 'mqtt_ack_timeout', '?')}s）")
+        else:
+            bus_line = "设备控制：未启用（默认关闭；需配置 MQTT 并开启 CC_DEVICE_CONTROL）"
         return "\n".join([
             model_line, usage_line, persona_line, memory_line, web_line,
             rag_line, vision_line, bus_line,

@@ -14,10 +14,8 @@ BRIDGE_INSTANCE=ollama
 # 【自己填】机器人凭证（企微机器人管理页里的 bot id / bot secret）
 WECOM_BOT_ID=
 WECOM_BOT_SECRET=
-# 【自己填】白名单：只允许这些 userid 指挥，逗号分隔。留空=拒绝启动；
-# 想对所有人开放就加一行 WECOM_ALLOW_ANYONE=1
-WECOM_ALLOWED_USERIDS=
-# WECOM_ALLOW_ANYONE=1
+# 谁可以使用机器人：在企微机器人管理页设置「可使用成员 / 可见范围」。
+# 桥不做本地 userid 白名单（旧配置里的 WECOM_ALLOWED_USERIDS 会被忽略）。
 # 机器人在企微里显示的名字（用于剥掉正文开头的 @名字）
 WECOM_BOT_NAME=本地AI
 

@@ -17,7 +17,8 @@ import time
 
 from common import log
 from core.harness_caps import HarnessCaps
-from core.harness_edge import REMEMBER_TOOL, TOOLS, new_shared
+from core.harness_edge import (
+    REMEMBER_TOOL, TOOLS, build_hard_rules, new_shared)
 from core.harness_ollama import OllamaRunner
 from core.harness_openai import OpenAiRunner
 from core.agent_vision import VISION_TOOLS
@@ -41,6 +42,7 @@ class EdgeAgentRunner:
                  mqtt_ack_timeout=30, timeout=600, shared=None, env=None,
                  persona_manager=None, memory_manager=None, web_service=None,
                  ragbox_service=None, vision_service=None,
+                 device_enabled=True,
                  mqtt_user="", mqtt_password="", mqtt_ca="",
                  mqtt_cert="", mqtt_key=""):
         self.manager = manager
@@ -54,6 +56,9 @@ class EdgeAgentRunner:
         self.ragbox_service = ragbox_service
         # 视觉识图层（v2）：None = 未启用（不暴露 look_at_image）；VisionManager
         self.vision_service = vision_service
+        # 设备控制：生产装配（build_edge_agent）按配置显式传入；默认关闭。
+        # 直接构造本类（测试 / 旧调用）默认沿用旧行为（True）。
+        self.device_enabled = bool(device_enabled)
         self.mqtt_host = mqtt_host
         self.mqtt_port = int(mqtt_port)
         self.mqtt_ack_timeout = int(mqtt_ack_timeout)
@@ -104,9 +109,25 @@ class EdgeAgentRunner:
             memory_manager=self.memory_manager, web_service=self.web_service,
             ragbox_service=self.ragbox_service,
             vision_service=self.vision_service,
+            device_enabled=self.device_enabled,
             mqtt_user=self.mqtt_user, mqtt_password=self.mqtt_password,
             mqtt_ca=self.mqtt_ca, mqtt_cert=self.mqtt_cert,
             mqtt_key=self.mqtt_key)
+
+    def enabled_tool_names(self):
+        """当前真正会暴露给模型的工具名（与 `_build_inner` 保持同一口径）。"""
+        names = []
+        if self.device_enabled:
+            names.append("device_control")
+        if self.memory_manager is not None:
+            names.append("remember")
+        if self.web_service is not None:
+            names.extend(["web_search", "web_fetch"])
+        if self.ragbox_service is not None:
+            names.extend(["ragbox_locate", "ragbox_chunk"])
+        if self.vision_service is not None:
+            names.append("look_at_image")
+        return names
 
     def live_model(self):
         try:
@@ -187,13 +208,21 @@ class EdgeAgentRunner:
         if self.vision_service is not None:
             vision_fn = self.vision_service.run_tool
             extra_tools.extend(VISION_TOOLS)
-        tools = (TOOLS + extra_tools) if extra_tools else None
+        base_tools = list(TOOLS) if self.device_enabled else []
+        tools = base_tools + extra_tools
+        # 没有启用的能力段（设备 / 搜索 / 外置记忆）不写进系统提示词，
+        # 避免模型自称拥有未配置的工具或写死具体设备名。
+        hard_rules = build_hard_rules(
+            device_enabled=self.device_enabled,
+            remember_enabled=self.memory_manager is not None,
+            web_enabled=self.web_service is not None,
+            ragbox_enabled=self.ragbox_service is not None)
         common = dict(
             mqtt_host=self.mqtt_host, mqtt_port=self.mqtt_port,
             num_ctx=profile.num_ctx, num_predict=profile.num_predict,
             timeout=self.timeout, mqtt_ack_timeout=self.mqtt_ack_timeout,
             shared=self._shared, summary=getattr(profile, "summary", False),
-            persona_fn=persona_fn, tools=tools,
+            persona_fn=persona_fn, tools=tools, hard_rules=hard_rules,
             memory_fn=memory_fn, remember_fn=remember_fn, web_fn=web_fn,
             rag_fn=rag_fn, vision_fn=vision_fn,
             mqtt_user=self.mqtt_user, mqtt_password=self.mqtt_password,

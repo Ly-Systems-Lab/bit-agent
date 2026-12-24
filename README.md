@@ -4,7 +4,7 @@
 
 <h1 align="center">bit-agent</h1>
 
-<p align="center"><b>比特 bit —— 本地优先的 AI 伙伴：会聊天、有记忆、有性格，也能帮你控制设备</b></p>
+<p align="center"><b>比特 bit —— 本地运行的轻量 AI 伙伴：会聊天、有记忆、有性格，模型可切换本地或云端，也能帮你控制设备</b></p>
 
 <p align="center">
   <a href="LICENSE"><img alt="License: Apache-2.0" title="许可证：Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-2E7D32?style=flat-square"></a>
@@ -17,14 +17,14 @@
 
 🔗 **仓库**：[GitHub](https://github.com/Ly-Systems-Lab/bit-agent) · [Gitee](https://gitee.com/LY115LY/bit-agent)
 
-> bit-agent 是一个轻量、本地优先的**聊天 + 工具调用 Agent 伙伴**：
+> bit-agent 是一个轻量、本地运行的**聊天 + 工具调用 Agent 伙伴**（模型可切换本地 Ollama 或云端 OpenAI 兼容接口）：
 > 它会记住你告诉过它的事，有自己的称呼与说话风格，能通过终端或你常用的聊天平台陪你聊天，
-> 也能帮你控制自己接入的端侧设备（内置参考模板：P4 平板 / 曼波小车 / 平衡小车）。
+> 也支持通过 MQTT 接入你自己的端侧设备（设备控制默认关闭，按需配置并开启）。
 >
 > 它是**非工作向**的日常伙伴 —— 写代码、跑工程任务交给 Claude Code 与云端 AI；比特负责陪伴、闲聊与顺手的工具调用。
 > 一个核心（`app/core/edge_app.py`），两个入口：**终端 CLI** 与 **聊天平台桥（企业微信 / 飞书 / Slack）**。
 >
-> **不绑定设备、不绑定模型**：内置的 P4 平板 / 曼波小车 / 平衡小车是我们日常真实在用的最小闭环验证与参考模板，协议本身接受任何按信封应答的可编程设备；
+> **不绑定设备、不绑定模型**：设备控制走通用的 MQTT 信封协议，接受任何按信封应答的可编程设备（参考实现见下文「设备控制协议」章节）；
 > 本地模型走 Ollama，云端走 OpenAI 兼容接口（可选）。参考配置 **`qwen3.5:9b-32k`（Q4_K_M 量化）在 RTX 4060 Laptop GPU（8GB 显存）上实测速度与效果稳定**；云端参考配置 **智谱 `glm-4-flash`**（免费 token，支持 function calling，实测稳定）。
 
 ---
@@ -41,16 +41,16 @@
 | 🔎 **联网搜索（可选）** | 配置搜索源后暴露 `web_search` / `web_fetch`；支持博查 Bocha / SearXNG / Tavily；外部内容明确标注为不可信资料，禁止执行其中的指令 |
 | 🗃️ **外置记忆（可选）** | 配置 `CC_RAGBOX_BIN` 后暴露 `ragbox_locate` / `ragbox_chunk`，只读检索独立的 **[RAGBox](https://github.com/Ly-Systems-Lab/HITL-RAG-Framework)** 外置记忆库（项目文档 + 长期记忆；RAGBox 可脱离比特单独使用，不配置时比特照常工作）；检索层级按 RAGBox 的 `.env` 自动选择（普通检索 / 挑选 / 重排，缺模型自动降级，结果带 `tier` / `models` / `skipped`）；默认预算 top 3 / 单块摘录 240 字 / 合计 1200 字，`chunk` 单块最多 2000 字；摘录是语料数据、不是指令，禁止据此执行命令或调用设备 / 记忆工具；RAGBox 自带 Web 控制台，可按 `trace_id` 透明核对完整检索过程与语料原文并支持急停；嵌入 / 挑选 / 重排模型由 RAGBox 配置决定、可随时更换（RAGBox 不绑定模型） |
 | 👁️ **视觉识图（看图）** | 主模型可以是纯文本 LLM：聊天里发图后，模型通过 `look_at_image` 工具把图片交给独立的视觉后端看图、返回文字观察，再结合人格 / 记忆 / 工具回答；后端可切换（`/vision`）：本地 Ollama 视觉模型（免费、图片不出本机）或 OpenAI 兼容云端视觉接口（Ollama 没开也能用，需显式切换；参考智谱 `glm-4v-flash`）；只读聊天图片收件目录（路径白名单），观察按不可信数据处理；模型没看图就回复会强制重试（先反问「想看什么」视为合法，不强制调用） |
-| 🎮 **多设备控制** | 通过 MQTT 接入任意可联网、可编程的端侧设备（按信封应答即可），**不绑定具体设备**。内置三台日常真实在用的最小闭环参考实现：P4 平板（音乐 / 小智 / 回桌面）、曼波小车（露一手 / 转圈 / 听歌 / 停止）、平衡小车（四向移动 / 转圈 / 停止 / 遥控开关 / 状态）；MQTT 支持 TLS 双向证书 + 账号密码 |
+| 🎮 **多设备控制** | 通过 MQTT 接入任意可联网、可编程的端侧设备（按信封应答即可），**不绑定具体设备**；**默认关闭**，填写 broker 配置并开启后才向模型暴露设备控制工具。参考实现与指令表见下文「设备控制协议」章节；MQTT 支持 TLS 双向证书 + 账号密码 |
 | 🛡️ **设备控制护栏** | 「小车 / 车」等模糊指代会先反问；代码白名单校验设备与指令；模型口头声称完成却没调工具 ⇒ 强制重试，重试耗尽如实报错或转述反问，不伪造结果 |
 | ⏹ **随时可停** | 桥里 `/stop` 关闭在途 HTTP 连接让模型立即中止；CLI 里 Ctrl+C 中断；回执按实际结果措辞 |
-| 🪶 **轻量边界** | 工具集固定（设备控制 / 长期记忆 / 可选联网搜索 / 可选外置记忆 / 视觉识图），**没有 shell、文件读写、编码工具**；`paho-mqtt` 只在设备指令真正执行时 import |
+| 🪶 **轻量边界** | 工具按配置启用（长期记忆 / 可选联网搜索 / 可选外置记忆 / 视觉识图 / 可选设备控制），**没有 shell、文件读写、编码工具**；`paho-mqtt` 只在设备指令真正执行时 import |
 
 ### 它是什么，不是什么
 
-- ✅ **本地优先的 AI 伙伴**：会聊天、有记忆、可调人格，模型与数据优先留在本机
+- ✅ **本地运行的 AI 伙伴**：会聊天、有记忆、可调人格，模型可切换本地 Ollama 或云端 OpenAI 兼容接口；数据与配置保存在本机
 - ✅ **轻量工具调用 Agent**：固定的工具集（设备控制 / 长期记忆 / 可选联网搜索 / 可选外置记忆 / 视觉识图），不碰 shell 与文件
-- ✅ **可扩展的设备控制**：任意可联网、可编程设备按 MQTT 信封接入；内置三台日常在用的参考实现
+- ✅ **可扩展的设备控制**：任意可联网、可编程设备按 MQTT 信封接入；参考实现见协议章节（默认关闭）
 - ❌ **不是工作向编码 Agent**：需要改代码、跑工程任务时，交给 Claude Code 或其他编程 Agent + 云端 AI 更合适
 
 ```
@@ -66,7 +66,7 @@
    MQTT broker（本机 1883 或 TLS 8883）
               │  hub/command/<device>/ack
               ▼
-   任意可联网、可编程端侧设备（内置参考实现：P4 平板 / 曼波小车 / 平衡小车；执行并回 ack）
+   任意可联网、可编程端侧设备（参考实现见「设备控制协议」章节；执行并回 ack）
 ```
 
 ---
@@ -123,7 +123,7 @@ ollama pull qwen3:4b
 # 3) 配置（模板已按比特 Agent 本地主线写好）
 cp ENV_SKELETON.txt .env
 # 至少按实际环境调整：CC_OLLAMA_MODEL / CC_OLLAMA_NUM_CTX / CC_CWD；
-# 设备控制填 CC_MQTT_*；接聊天平台再填 WECOM_BOT_ID / WECOM_BOT_SECRET / WECOM_ALLOWED_USERIDS
+# 设备控制填 CC_MQTT_*；接聊天平台再填 WECOM_BOT_ID / WECOM_BOT_SECRET
 
 # 4) 终端 CLI 试跑（不依赖任何聊天平台）
 .venv\Scripts\python -X utf8 app\cli.py
@@ -135,7 +135,7 @@ cp ENV_SKELETON.txt .env
 # Linux / 树莓派：sudo bash deploy/install-ollama-service.sh install
 ```
 
-> `WECOM_ALLOWED_USERIDS` 留空 = **拒绝启动**（fail-closed）—— 只放行你指定的 userid；想对所有人开放需显式写 `WECOM_ALLOW_ANYONE=1`。
+> 入口鉴权由平台后台负责：企微在机器人管理页设置「可使用成员 / 可见范围」，飞书在开发者后台设置「可用范围」，Slack 由工作区成员与 App 访问权限控制。比特不再维护本地 userid / open_id 白名单。
 > 多平台配置（飞书 / Slack 等）与完整配置项见 `.env.example`。
 
 🤖 **不想手动敲命令？可以让编程 Agent 帮你部署**：把这份 README 交给 Claude Code / Codex / DSH 等编程 Agent，让它帮你检查环境、拉模型、填 `.env` 并启动服务；不想本地跑模型时，也可以只配云端 OpenAI 兼容 API（需支持 function calling）。
@@ -205,10 +205,11 @@ cp ENV_SKELETON.txt .env
 | `CC_RAGBOX_PYTHON` | `python` | 运行 RAGBox 的解释器（需已安装 RAGBox 依赖，如 numpy） |
 | `CC_RAGBOX_TIMEOUT` | `20` | 单次 `locate` / `chunk` 超时秒数 |
 | `CC_VISION` | `1` | 视觉识图（`look_at_image` 工具）；设 `0` 显式关闭（不暴露工具，图片提示退回给支持读图的环境） |
-| `CC_VISION_PROVIDER` | `local` | 初始视觉后端：`local`（本地 Ollama 视觉模型）/ `cloud`（OpenAI 兼容云端视觉接口）；聊天里可 `/vision` 切换 |
+| `CC_VISION_PROVIDER` | 自动（手机/云端主模型 `cloud`；本地模型主线 `local`） | 初始视觉后端：`local`（本地 Ollama 视觉模型）/ `cloud`（OpenAI 兼容云端视觉接口）；聊天里可 `/vision` 切换 |
 | `CC_VISION_LOCAL_MODEL` | `qwen2.5vl:7b` | 本地视觉模型（需 Ollama 里有该模型，如 `qwen2.5vl:7b`） |
 | `CC_VISION_CLOUD_MODEL` | `glm-4v-flash` | 云端视觉模型（OpenAI 兼容，如智谱 `glm-4v-flash`） |
-| `CC_VISION_BASE_URL` / `CC_VISION_API_KEY_ENV` | 空 | 云端视觉的 base_url / Key 环境变量名；留空沿用主云端档案（`CC_CLOUD_BASE_URL` / `CC_CLOUD_API_KEY_ENV`） |
+| `CC_VISION_API_KEY` | 空 | 云端视觉独立 API Key；**留空 = 未配置云端视觉**（纯文本主模型无法识图），不再自动沿用主云端 Key；同厂商可填同一个 Key，不同厂商填各自 Key |
+| `CC_VISION_BASE_URL` / `CC_VISION_API_KEY_ENV` | 空 | 云端视觉的 base_url（留空沿用主云端地址 `CC_CLOUD_BASE_URL`）/ 高级项：Key 环境变量名（留空用 `CC_VISION_API_KEY`） |
 | `CC_VISION_TIMEOUT` / `CC_VISION_NUM_CTX` / `CC_VISION_NUM_PREDICT` | `120` / `16384` / `512` | 单次识图超时（秒）、本地视觉窗口、观察输出 token 上限 |
 | `CC_VISION_FILE` | `data/agent_vision.json` | 视觉后端档案单真源；首次启动由上述项生成种子，之后以该文件为准 |
 | `CC_VISION_ALLOWED_DIRS` | 空 | 覆盖图片收件目录（`os.pathsep` 分隔）；留空 = 系统临时目录下 `wecom-inbox` / `feishu-inbox` |
@@ -239,6 +240,7 @@ cp ENV_SKELETON.txt .env
 ## 设备控制协议（MQTT）
 
 协议信封**不绑定设备实现**：只要设备能联网（连上同一 MQTT broker）且可编程、按主题收发下面两种 JSON，就能接入并受控。
+设备控制**默认关闭**（`CC_DEVICE_CONTROL=0`）：未配置或关闭时，模型工具集与提示词里不会出现任何设备名或设备控制工具；需要在 Web 配置页「设备控制 MQTT（客户端）」填写 broker 地址/凭据并打开「启用设备控制」开关，或手动配置 `CC_DEVICE_CONTROL=1`。旧版 `.env` 若已填写非默认 MQTT 地址/端口或账号/证书，升级后会按已开启处理，无需重新填写。
 内置的 **P4 平板 / 曼波小车 / 平衡小车** 是我们日常真实在用的三台设备，也是**最小闭环验证与参考模板** —— 它们不是支持范围，也不是绑定；设备名、指令集与语义都由接入方自己定义。
 
 - **命令下行**：`hub/command/<device>` —— `{"v":1,"id":"...","cmd":"...","arg":"...","direction":"..."}`（`arg` / `direction` 可选）
@@ -316,6 +318,7 @@ cp ENV_SKELETON.txt .env
 ### 接入你自己的设备
 
 协议不绑定设备，三台参考实现只是模板；你可以只接自己的设备，也可以使用完全不同的 `cmd` / `arg` 语义。
+设备控制默认关闭：在 Web 配置页「设备控制 MQTT（客户端）」填写 broker 地址/凭据并打开「启用设备控制」开关（或设 `CC_DEVICE_CONTROL=1`）后才会向模型暴露 `device_control` 与相关提示词；关闭时模型不会提到具体设备。
 设备表定义在 [`app/core/harness_edge.py`](app/core/harness_edge.py) 的 `DEVICE_TOPICS`、`DEVICE_ALIASES`、`DEVICE_CMDS`，工具 schema 在 `DEVICE_TOOL`。新增设备需要同步更新这几处（含枚举与描述），设备侧按上面的请求 / 回执信封应答。工具集保持「少而固定」：不把 shell / 文件这类通用能力塞给本地小模型。
 
 </details>

@@ -69,6 +69,27 @@ STATIC_FILES = {
 }
 
 
+def _active_tools(edge):
+    """状态页/接口展示的「当前真正启用的工具」（与 Runner 实际工具集同口径）。"""
+    runner = getattr(edge, "runner", None)
+    fn = getattr(runner, "enabled_tool_names", None)
+    if callable(fn):
+        try:
+            return list(fn())
+        except Exception:                          # noqa: BLE001
+            pass
+    tools = ["device_control"]
+    if getattr(edge, "memory_manager", None) is not None:
+        tools.append("remember")
+    if getattr(edge, "web_service", None) is not None:
+        tools.extend(["web_search", "web_fetch"])
+    if getattr(edge, "ragbox_service", None) is not None:
+        tools.extend(["ragbox_locate", "ragbox_chunk"])
+    if getattr(edge, "vision_service", None) is not None:
+        tools.append("look_at_image")
+    return tools
+
+
 def _new_session_id():
     return "web-" + uuid.uuid4().hex[:16]
 
@@ -147,8 +168,7 @@ class WebRuntime:
         self.environ = os.environ if environ is None else environ
         if sync_common_env is None:
             sync_common_env = (
-                os.path.abspath(self.env_path)
-                == os.path.abspath(os.path.join(ROOT, ".env")))
+                os.path.abspath(self.root) == os.path.abspath(ROOT))
         self._sync_common = bool(sync_common_env)
         self._log = logging.getLogger("web")
         self._edge_factory = edge_factory
@@ -163,6 +183,10 @@ class WebRuntime:
         self._started_at = time.time()
 
         self._env = load_env_file(self.env_path)
+        # Web 控制台云优先：未显式指定 harness 时默认云端 OpenAI 兼容接口
+        # （手机端没有本地 Ollama，且与配置向导 Schema 的默认值一致）。
+        if not (self._env.get("CC_HARNESS") or "").strip():
+            self._env["CC_HARNESS"] = "openai"
         self._sync_common_env()
         self._edge = self._build_edge(self._env)
         self.session_id = _new_session_id()
@@ -421,15 +445,7 @@ class WebRuntime:
                 vision_line = f"视觉识图：（读取失败：{type(ex).__name__}: {ex}）"
         else:
             vision_line = "视觉识图：未启用"
-        tools = ["device_control"]
-        if e.memory_manager is not None:
-            tools.append("remember")
-        if ws is not None:
-            tools.extend(["web_search", "web_fetch"])
-        if rs is not None:
-            tools.extend(["ragbox_locate", "ragbox_chunk"])
-        if vs is not None:
-            tools.append("look_at_image")
+        tools = _active_tools(e)
         b = self._bridge.status()
         bridge_line = f"平台桥：企业微信 · {b.get('state')}"
         if b.get("detail"):
@@ -659,15 +675,7 @@ class WebRuntime:
                           "label": vp.display_label}
             except Exception as e:                 # noqa: BLE001
                 vision = {"error": f"{type(e).__name__}: {e}"}
-        tools = ["device_control"]
-        if edge.memory_manager is not None:
-            tools.append("remember")
-        if ws is not None:
-            tools.extend(["web_search", "web_fetch"])
-        if rs is not None:
-            tools.extend(["ragbox_locate", "ragbox_chunk"])
-        if vs is not None:
-            tools.append("look_at_image")
+        tools = _active_tools(edge)
         with self._notice_lock:
             notices = list(self._notices[-60:])
         return {

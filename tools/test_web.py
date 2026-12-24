@@ -3,10 +3,10 @@
 
 覆盖：
   1. 固定配置模板 + `.env` 安全读写（保留注释/CRLF、原子写、密钥只写不读）
-  2. 校验规则（云端必填、企业微信白名单、布尔/数字、未知字段）
+  2. 校验规则（云端必填、企业微信凭据、布尔/数字、未知字段）
   3. 运行档案同步（agent_models.json / agent_vision.json 存在时不被旧档案覆盖）
   4. WebRuntime：流式对话事件、斜杠命令、停止、忙碌保护、配置保存重建与回滚、探测
-  5. WeComBridgeHost：启停状态、凭据/白名单/单实例失败、线程异常
+  5. WeComBridgeHost：启停状态、凭据/单实例失败、线程异常（鉴权交给企微后台）
   6. HTTP 服务：静态页、令牌、同源校验、Host 校验、配置 / 对话 NDJSON / 桥启停接口
 
 用法： python -X utf8 tools/test_web.py
@@ -54,7 +54,6 @@ def base_env():
         "CC_CLOUD_NUM_PREDICT": "1024",
         "WECOM_BOT_ID": "",
         "WECOM_BOT_SECRET": "",
-        "WECOM_ALLOWED_USERIDS": "",
     }
 
 
@@ -289,23 +288,25 @@ def test_validation():
             {"CC_CLOUD_BASE_URL": "https://x/v1", "CC_CLOUD_MODEL": "m",
              "CC_CLOUD_API_KEY": "k", "CC_IMAGE_KEEP": "0",
              "CC_MQTT_PORT": "1883", "WECOM_BOT_ID": "id",
-             "WECOM_BOT_SECRET": "s", "WECOM_ALLOWED_USERIDS": "u1,u2"},
+             "WECOM_BOT_SECRET": "s"},
             {"CC_HARNESS": "openai"}, root=tmp)
-        check("合法配置通过（含 keep=0 与企微）", not errors, f"{errors}")
+        check("合法配置通过（含 keep=0 与企微，无本地白名单）", not errors, f"{errors}")
         ok, errors = web_config.normalize_values(
             {"WECOM_BOT_ID": "id"}, {"CC_HARNESS": "openai",
                                      "CC_CLOUD_BASE_URL": "https://x",
                                      "CC_CLOUD_MODEL": "m",
                                      "CC_CLOUD_API_KEY": "k"},
             root=tmp)
-        check("企微半配置报错", any("Secret" in e for e in errors)
-              or any("白名单" in e for e in errors))
+        check("企微半配置报错", any("Secret" in e for e in errors))
         ok, errors = web_config.normalize_values(
-            {"WECOM_BOT_ID": "id", "WECOM_BOT_SECRET": "s",
-             "WECOM_ALLOWED_USERIDS": ""},
+            {"WECOM_BOT_ID": "id", "WECOM_BOT_SECRET": "s"},
             {"CC_HARNESS": "openai", "CC_CLOUD_BASE_URL": "https://x",
              "CC_CLOUD_MODEL": "m", "CC_CLOUD_API_KEY": "k"}, root=tmp)
-        check("企微缺白名单报错", any("白名单" in e for e in errors))
+        check("企微凭据齐全即可保存（不要求 userid 白名单）", not errors, f"{errors}")
+        schema_keys = {f["key"] for sec in web_config.SCHEMA for f in sec["fields"]}
+        check("Web 模板已移除平台本地白名单字段",
+              not ({"WECOM_ALLOWED_USERIDS", "FEISHU_ALLOWED_OPENIDS",
+                    "SLACK_ALLOWED_USERIDS"} & schema_keys))
         ok, errors = web_config.normalize_values(
             {"NOT_A_KEY": "x"}, env, root=tmp)
         check("未知字段报错", any("不支持" in e for e in errors))
@@ -571,7 +572,6 @@ def test_runtime_config_and_bridge():
             "CC_CLOUD_API_KEY": "sk-new-secret",
             "WECOM_BOT_ID": "bot-1",
             "WECOM_BOT_SECRET": "sec-1",
-            "WECOM_ALLOWED_USERIDS": "u1",
         })
         check("保存配置后重建核心", len(fac.calls) == 2
               and fac.calls[-1].get("CC_CLOUD_MODEL") == "model-new")
@@ -618,7 +618,7 @@ def test_runtime_config_and_bridge():
         try:
             env = base_env()
             env.update({"WECOM_BOT_ID": "b", "WECOM_BOT_SECRET": "s",
-                        "WECOM_ALLOWED_USERIDS": "u", "CC_WEB_AUTOSTART_BRIDGE": "1"})
+                        "CC_WEB_AUTOSTART_BRIDGE": "1"})
             env_path = os.path.join(tmp2, ".env")
             write_env(env_path, env)
             rt2 = web.WebRuntime(
@@ -656,7 +656,7 @@ def test_bridge_host():
                 self._stop.set()
 
         env = {"WECOM_BOT_ID": "b", "WECOM_BOT_SECRET": "s",
-               "WECOM_ALLOWED_USERIDS": "u1", "WECOM_BOT_NAME": "比特"}
+               "WECOM_ALLOWED_USERIDS": "u1", "WECOM_BOT_NAME": "比特"}  # 旧键残留也不再用
         mutex_calls = []
 
         def mutex_fn(name):
@@ -679,17 +679,44 @@ def test_bridge_host():
         check("停止后 stopped 且线程退出",
               st["state"] == "stopped" and not st["thread_alive"])
 
-        # 白名单缺失
+        # 不再要求本地白名单：留空也能启动（鉴权由企微后台控制）
         env2 = dict(env, WECOM_ALLOWED_USERIDS="")
         h2 = WeComBridgeHost(tmp, get_env=lambda: env2, get_runner=lambda: object(),
                              factory=lambda ctx: FakeBridge(ctx),
                              mutex_fn=lambda n: True, environ={})
         try:
-            h2.start()
-            check("白名单为空拒绝启动", False)
+            st2 = h2.start()
+            check("白名单为空也能启动（由企微后台鉴权）", st2["state"] == "running")
+            h2.stop()
         except BridgeError as e:
-            check("白名单为空拒绝启动", "白名单" in str(e) or "userid" in str(e))
-            check("失败后状态为 error", h2.status()["state"] == "error")
+            check("白名单为空也能启动（由企微后台鉴权）", False, str(e))
+
+        # 旧 WECOM_ALLOWED_USERIDS / WECOM_ALLOWED_CHATIDS 不再被装配进桥
+        import bridge as bridge_mod
+        captured = {}
+
+        class _CapBridge:
+            def __init__(self, *args, **kwargs):
+                captured["allow_users"] = args[2]
+                captured["allow_chats"] = args[3]
+
+        orig_bridge, orig_store = bridge_mod.Bridge, bridge_mod.Store
+        try:
+            bridge_mod.Bridge = _CapBridge
+            bridge_mod.Store = lambda path: object()
+            old_env = dict(env, WECOM_ALLOWED_USERIDS="u1",
+                           WECOM_ALLOWED_CHATIDS="c1")
+            ctx = {"env": old_env,
+                   "get": lambda k, d="": old_env.get(k, d),
+                   "get_int": lambda k, d=0: d,
+                   "get_bool": lambda k, d=False: d,
+                   "root": tmp, "runner": object(), "instance": "",
+                   "environ": {}}
+            web_bridge._real_wecom_bridge_factory(ctx)
+        finally:
+            bridge_mod.Bridge, bridge_mod.Store = orig_bridge, orig_store
+        check("装配时忽略旧白名单键（allow_users/allow_chats 为空）",
+              captured.get("allow_users") == "" and captured.get("allow_chats") == "")
 
         # 单实例冲突
         h3 = WeComBridgeHost(tmp, get_env=lambda: env, get_runner=lambda: object(),
@@ -952,9 +979,42 @@ def test_real_edge_integration():
                                encoding="utf-8"))
         check("真实视觉档案同步 cloud",
               vfile["active"] == "cloud"
-              and vfile["profiles"]["cloud"]["api_key_env"] == "CC_CLOUD_API_KEY")
+              and vfile["profiles"]["cloud"]["api_key_env"] == "CC_VISION_API_KEY")
         check("保存后状态视觉后端已切 cloud",
               res["status"]["vision"]["provider"] == "cloud")
+        rt.shutdown()
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_empty_env_defaults_cloud():
+    print("\n== 无 .env 时 Web 默认云优先 ==")
+    tmp = tmpdir()
+    try:
+        env_path = os.path.join(tmp, ".env")
+        rt = web.WebRuntime(root=tmp, env_path=env_path, environ={})
+        st = rt.status()
+        check("无 .env 默认激活云端档案",
+              st["model"]["id"] == "cloud"
+              and st["model"]["harness"] == "openai",
+              str(st.get("model")))
+        cfg = web_config.config_view(tmp, rt._env)
+        h = [f["value"] for s in cfg["sections"]
+             for f in s["fields"] if f["key"] == "CC_HARNESS"]
+        check("配置向导显示云端默认", h == ["openai"], str(h))
+        dc = [f["value"] for s in cfg["sections"]
+              for f in s["fields"] if f["key"] == "CC_DEVICE_CONTROL"]
+        check("设备控制开关默认关闭", dc == ["0"], str(dc))
+        check("新装状态工具不含 device_control",
+              "device_control" not in st["tools"]
+              and "remember" in st["tools"], str(st["tools"]))
+        inner = rt._edge.runner._build_inner(
+            rt._edge.model_manager.current())
+        prompt = inner._system_prompt_for(False)
+        check("新装系统提示词不含具体设备名/device_control",
+              not any(x in prompt for x in ("P4", "曼波", "平衡小车",
+                                            "ESP32", "device_control")))
+        check("无 .env 不主动写磁盘", not os.path.exists(env_path))
         rt.shutdown()
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -967,6 +1027,7 @@ def main():
     test_runtime_config_and_bridge()
     test_bridge_host()
     test_http()
+    test_empty_env_defaults_cloud()
     test_real_edge_integration()
     print()
     if FAIL:

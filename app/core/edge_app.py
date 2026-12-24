@@ -25,6 +25,7 @@ from core.agent_persona import PersonaManager
 from core.agent_runner import EdgeAgentRunner
 from core.agent_vision import vision_manager_from_env
 from core.ragbox_memory import ragbox_service_from_env
+from core.harness_edge import device_control_enabled
 from core.web_search import search_service_from_env
 
 
@@ -91,6 +92,19 @@ def build_edge_agent(get, get_int, get_bool=None, env=None, root=None,
             v = os.path.join(root, v)
         return os.path.normpath(v) if v else ""
 
+    # 设备控制默认关闭（新用户 / 手机端没有填 MQTT 凭据）；显式开关或旧配置迁移。
+    # 同时从 get 回读（兼容测试/调用方只通过 get 表传配置、env 只是环境变量的情况）。
+    device_env = dict(env or {})
+    for _k in ("CC_DEVICE_CONTROL", "CC_MQTT_HOST", "CC_MQTT_PORT",
+               "CC_MQTT_USER", "CC_MQTT_PASSWORD", "CC_MQTT_CA",
+               "CC_MQTT_CERT", "CC_MQTT_KEY"):
+        try:
+            _v = get(_k, "")
+        except Exception:                          # noqa: BLE001
+            _v = ""
+        if _v is not None and str(_v).strip() != "":
+            device_env[_k] = str(_v).strip()
+    device_enabled = device_control_enabled(device_env)
     runner = EdgeAgentRunner(
         manager=model_manager,
         persona_manager=persona_manager,
@@ -98,6 +112,7 @@ def build_edge_agent(get, get_int, get_bool=None, env=None, root=None,
         web_service=web_service,
         ragbox_service=ragbox_service,
         vision_service=vision_service,
+        device_enabled=device_enabled,
         mqtt_host=get("CC_MQTT_HOST", "127.0.0.1"),
         mqtt_port=get_int("CC_MQTT_PORT", 1883),
         timeout=get_int("CC_TIMEOUT_SEC", 600),

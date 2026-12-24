@@ -470,15 +470,15 @@ def test_rate_limit():
     check("窗口最多 5 条", len(b._rate_events) <= 5, f"{len(b._rate_events)} 条")
 
 
-def test_gate():
-    print("\n== 启动闸门：飞书的报错文案要指向 open_id ==")
-    msg = bridge.whitelist_gate("", False, key="FEISHU_ALLOWED_OPENIDS",
-                               what="open_id", anyone_key="FEISHU_ALLOW_ANYONE")
-    check("空白名单 ⇒ 拒绝启动", msg is not None)
-    check("文案里点名 FEISHU_ALLOWED_OPENIDS", "FEISHU_ALLOWED_OPENIDS" in msg)
-    check("文案里说 open_id", "open_id" in msg)
-    check("显式开关能放行",
-          bridge.whitelist_gate("", True, key="FEISHU_ALLOWED_OPENIDS") is None)
+def test_auth_policy():
+    print("\n== 入口鉴权：飞书由后台可用范围控制，不再要求本地 open_id 白名单 ==")
+    from platforms.feishu.preflight import preflight
+    env = {"FEISHU_APP_ID": "cli_x", "FEISHU_APP_SECRET": "s"}
+    ok, lines = preflight(lambda k, d="": env.get(k, d),
+                          importable=lambda m: True)
+    check("无本地白名单也通过预检", ok, " / ".join(lines)[:80])
+    check("文案说明由飞书后台「可用范围」控制",
+          any("可用范围" in x for x in lines))
 
 
 def main():
@@ -495,7 +495,7 @@ def main():
     test_approval_dir()
     test_threads()
     test_rate_limit()
-    test_gate()
+    test_auth_policy()
     print()
     if FAIL:
         print(f"❌ {len(FAIL)} 项未通过：" + ", ".join(FAIL))

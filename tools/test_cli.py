@@ -354,9 +354,10 @@ def test_cli_commands():
               all(k in t for k in ("模型：local", "人格：default",
                                    "长期记忆：0 条", "联网搜索：未启用",
                                    "外置记忆：未启用",
-                                   "MQTT 127.0.0.1:1883",
-                                   "工具：device_control / remember",
-                                   f"会话：{sess.session_id}")))
+                                   "设备控制：未启用",
+                                   "工具：remember",
+                                   f"会话：{sess.session_id}"))
+              and "device_control" not in t)
 
         # 异常与未启用
         orig_pm = edge.persona_manager

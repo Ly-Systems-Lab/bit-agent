@@ -19,6 +19,8 @@ import time
 import urllib.parse
 
 from common import ROOT
+from core.agent_vision import default_vision_provider
+from core.harness_edge import device_control_enabled
 
 # ---------------- Schema ----------------
 # 第一版 Web 向导：云端大模型（必填）+ 企业微信机器人（可选）直接展示；
@@ -66,7 +68,7 @@ SCHEMA = [
     {
         "id": "wecom",
         "title": "企业微信机器人（可选）",
-        "desc": "填好后可在下方「状态」页启动/停止企微机器人；它和网页对话共用同一个比特核心。",
+        "desc": "填好后可在下方「状态」页启动/停止企微机器人；它和网页对话共用同一个比特核心。谁可以使用由企微后台的「可使用成员 / 可见范围」控制，这里无需填写 userid。",
         "collapsed": False,
         "fields": [
             {
@@ -76,11 +78,6 @@ SCHEMA = [
             {
                 "key": "WECOM_BOT_SECRET", "label": "机器人 Secret", "type": "secret",
                 "placeholder": "机器人密钥",
-            },
-            {
-                "key": "WECOM_ALLOWED_USERIDS", "label": "允许指挥的成员 userid",
-                "type": "text", "placeholder": "userid1,userid2",
-                "help": "逗号分隔；只允许这些成员和机器人对话。留空会拒绝启动。",
             },
             {
                 "key": "WECOM_BOT_NAME", "label": "机器人显示名", "type": "text",
@@ -107,6 +104,9 @@ SCHEMA = [
             },
             {"key": "CC_VISION_CLOUD_MODEL", "label": "云端视觉模型", "type": "text",
              "default": "glm-4v-flash"},
+            {"key": "CC_VISION_API_KEY", "label": "云端视觉 API Key（留空不开启云端识图）",
+             "type": "secret",
+             "help": "留空 = 未配置云端视觉 API Key（纯文本主模型无法识图）；同厂商可与主云端填同一个 Key，不同厂商填各自 Key。"},
             {"key": "CC_VISION_BASE_URL", "label": "云端视觉 API 地址", "type": "text",
              "placeholder": "留空沿用云端大模型 API 地址"},
             {"key": "CC_VISION_LOCAL_MODEL", "label": "本地视觉模型", "type": "text",
@@ -133,31 +133,32 @@ SCHEMA = [
     {
         "id": "feishu",
         "title": "飞书机器人",
+        "desc": "谁可以使用由飞书开发者后台的「可用范围」控制，这里无需填写 open_id。",
         "collapsed": True,
         "fields": [
             {"key": "FEISHU_APP_ID", "label": "App ID", "type": "text"},
             {"key": "FEISHU_APP_SECRET", "label": "App Secret", "type": "secret"},
-            {"key": "FEISHU_ALLOWED_OPENIDS", "label": "允许的 open_id", "type": "text",
-             "placeholder": "open_id1,open_id2"},
         ],
     },
     {
         "id": "slack",
         "title": "Slack 机器人",
+        "desc": "谁可以使用由 Slack 工作区成员与 App 访问权限控制，这里无需填写 member ID。",
         "collapsed": True,
         "fields": [
             {"key": "SLACK_BOT_TOKEN", "label": "Bot Token（xoxb-）", "type": "secret"},
             {"key": "SLACK_APP_TOKEN", "label": "App Token（xapp-）", "type": "secret"},
-            {"key": "SLACK_ALLOWED_USERIDS", "label": "允许的 member ID", "type": "text",
-             "placeholder": "U...,U..."},
         ],
     },
     {
         "id": "mqtt",
         "title": "设备控制 MQTT（客户端）",
-        "desc": "MQTT broker 应部署在 PC / Linux 服务器上，这里只配置连接地址和凭据；手机不运行 broker。",
+        "desc": "默认关闭；需要控制端侧设备时填写 broker 地址与凭据并打开开关。MQTT broker 应部署在 PC / Linux 服务器上；手机不运行 broker。",
         "collapsed": True,
         "fields": [
+            {"key": "CC_DEVICE_CONTROL", "label": "启用设备控制（MQTT）", "type": "bool",
+             "default": "0",
+             "help": "默认关闭；关闭时不会向模型暴露设备控制工具。填好下面的 MQTT 地址/凭据后再打开。"},
             {"key": "CC_MQTT_HOST", "label": "Broker 地址", "type": "text",
              "default": "127.0.0.1"},
             {"key": "CC_MQTT_PORT", "label": "Broker 端口", "type": "number",
@@ -405,6 +406,11 @@ def read_effective(root, env):
                 model = str(p.get("model") or "").strip()
                 if model:
                     eff[dst] = model
+    # 设备控制总开关：未显式写入时按「旧配置是否已填 MQTT 凭据」迁移展示，
+    # 这样已部署的旧用户打开配置页看到的是已勾选，保存时不会意外关掉。
+    if not str(eff.get("CC_DEVICE_CONTROL") or "").strip():
+        eff["CC_DEVICE_CONTROL"] = (
+            "1" if device_control_enabled(env or {}) else "0")
     return eff
 
 
@@ -540,6 +546,9 @@ def normalize_values(raw, current_env, root=None, env_path=None):
             errors.append(f"{field.get('label', key)} 不能以引号开头或结尾")
             continue
         updates[key] = s
+        if key == "CC_VISION_BASE_URL" and s and not _valid_url(s):
+            errors.append("云端视觉 API 地址必须是 http:// 或 https:// 开头（留空沿用主云端地址）")
+            continue
 
     # 合并视图 = 生效值 + 本次更新（密钥留空用已保存值）
     merged = dict(eff)
@@ -566,17 +575,15 @@ def normalize_values(raw, current_env, root=None, env_path=None):
         if harness == "openai" and not key_present:
             errors.append("请填写云端大模型的 API Key")
 
-    # 企业微信：要么整段留空（不启用），要么凭据齐全且配置了白名单
-    wecom_keys = ("WECOM_BOT_ID", "WECOM_BOT_SECRET", "WECOM_ALLOWED_USERIDS")
+    # 企业微信：要么整段留空（不启用），要么把机器人凭据填齐。
+    # 入口鉴权由企微后台的「可使用成员 / 可见范围」控制，桥不再要求本地白名单。
+    wecom_keys = ("WECOM_BOT_ID", "WECOM_BOT_SECRET")
     wecom_any = any(bool((merged.get(k) or "").strip()) for k in wecom_keys)
     if wecom_any:
         if not (merged.get("WECOM_BOT_ID") or "").strip():
             errors.append("已填写企业微信配置，但缺少机器人 Bot ID")
         if not (merged.get("WECOM_BOT_SECRET") or "").strip():
             errors.append("已填写企业微信配置，但缺少机器人 Secret")
-        allow_anyone = _as_bool((current_env or {}).get("WECOM_ALLOW_ANYONE", "0"))
-        if not (merged.get("WECOM_ALLOWED_USERIDS") or "").strip() and not allow_anyone:
-            errors.append("企业微信需要填写允许指挥的成员 userid（白名单不能为空）")
 
     if "CC_IMAGE_KEEP" in updates:
         try:
@@ -673,9 +680,8 @@ def sync_vision_store(root, env, log_fn=None):
     cloud_url = ((env.get("CC_VISION_BASE_URL")
                   or env.get("CC_CLOUD_BASE_URL")
                   or "").strip())
-    cloud_key_env = ((env.get("CC_VISION_API_KEY_ENV")
-                      or env.get("CC_CLOUD_API_KEY_ENV")
-                      or "CC_CLOUD_API_KEY").strip())
+    cloud_key_env = ((env.get("CC_VISION_API_KEY_ENV") or "").strip()
+                     or "CC_VISION_API_KEY")
 
     local = profiles.get("local")
     if not isinstance(local, dict):
@@ -703,7 +709,7 @@ def sync_vision_store(root, env, log_fn=None):
     cloud.setdefault("timeout", 120)
     profiles["cloud"] = cloud
 
-    prov = (env.get("CC_VISION_PROVIDER") or "local").strip().lower()
+    prov = default_vision_provider(env=env, local_url=local_url)
     default_id = {"cloud": "cloud", "openai": "cloud", "online": "cloud",
                   "local": "local", "ollama": "local"}.get(prov, "local")
     d["active"] = default_id if default_id in profiles else next(iter(profiles))

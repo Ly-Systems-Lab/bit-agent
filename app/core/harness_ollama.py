@@ -48,6 +48,7 @@ class OllamaRunner(EdgeRunner):
                  mqtt_ack_timeout=30, shared=None, summary=False,
                  persona_fn=None, tools=None, memory_fn=None, remember_fn=None,
                  web_fn=None, rag_fn=None, vision_fn=None,
+                 hard_rules=None,
                  mqtt_user="", mqtt_password="",
                  mqtt_ca="", mqtt_cert="", mqtt_key=""):
         super().__init__(
@@ -56,7 +57,7 @@ class OllamaRunner(EdgeRunner):
             mqtt_ack_timeout=mqtt_ack_timeout, shared=shared, tools=tools,
             summary=summary, persona_fn=persona_fn, memory_fn=memory_fn,
             remember_fn=remember_fn, web_fn=web_fn, rag_fn=rag_fn,
-            vision_fn=vision_fn,
+            vision_fn=vision_fn, hard_rules=hard_rules,
             mqtt_user=mqtt_user, mqtt_password=mqtt_password,
             mqtt_ca=mqtt_ca, mqtt_cert=mqtt_cert, mqtt_key=mqtt_key)
         self.base_url = base_url.rstrip("/")
@@ -72,6 +73,7 @@ class OllamaRunner(EdgeRunner):
             memory_fn=self._memory_fn, remember_fn=self._remember_fn,
             web_fn=self._web_fn, rag_fn=self._rag_fn,
             vision_fn=self._vision_fn,
+            hard_rules=(self.hard_rules if self._dynamic_rules else None),
             mqtt_user=self.mqtt_user, mqtt_password=self.mqtt_password,
             mqtt_ca=self.mqtt_ca, mqtt_cert=self.mqtt_cert,
             mqtt_key=self.mqtt_key)

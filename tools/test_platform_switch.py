@@ -41,11 +41,8 @@ def tmpdir():
 
 ENV_OK = {
     "WECOM_BOT_ID": "bot", "WECOM_BOT_SECRET": "sec",
-    "WECOM_ALLOWED_USERIDS": "u1,u2,u3",
     "FEISHU_APP_ID": "cli_x", "FEISHU_APP_SECRET": "s",
-    "FEISHU_ALLOWED_OPENIDS": "ou_aaaa1111,ou_bbbb2222",
     "SLACK_BOT_TOKEN": "xoxb-1", "SLACK_APP_TOKEN": "xapp-1",
-    "SLACK_ALLOWED_USERIDS": "U1",
 }
 
 
@@ -128,7 +125,7 @@ def test_preflight():
     print("· 预检：和真启动用的是同一套判据")
     ok, lines = preflight("wecom", PREFLIGHTS, get=get_of(ENV_OK))
     check("wecom 全配好 → 通过", ok, " / ".join(lines)[:80])
-    check("说出了白名单人数", any("3 人" in x for x in lines))
+    check("说明鉴权由企微后台控制", any("可使用成员" in x for x in lines))
 
     ok, lines = preflight("wecom", PREFLIGHTS, get=get_of({}))
     check("缺凭据 → 拒绝", not ok)
@@ -136,32 +133,24 @@ def test_preflight():
 
     ok, lines = preflight("wecom", PREFLIGHTS, get=get_of({"WECOM_BOT_ID": "b",
                                                "WECOM_BOT_SECRET": "s"}))
-    check("白名单为空 → 拒绝（fail-closed）", not ok)
-    check("点明白名单键", any("WECOM_ALLOWED_USERIDS" in x for x in lines))
-
-    ok, lines = preflight("wecom", PREFLIGHTS, get=get_of({"WECOM_BOT_ID": "b",
-                                               "WECOM_BOT_SECRET": "s",
-                                               "WECOM_ALLOW_ANYONE": "1"}))
-    check("显式 ALLOW_ANYONE → 通过", ok)
-    check("并明说任何人都能指挥", any("任何人" in x for x in lines))
+    check("凭据齐全、无本地白名单 → 通过（由企微后台鉴权）", ok, " / ".join(lines)[:80])
 
     ok, lines = preflight("feishu", PREFLIGHTS, get=get_of(ENV_OK), importable=lambda m: False)
     check("飞书缺依赖 → 拒绝", not ok)
     check("点名 lark-oapi", any("lark-oapi" in x for x in lines))
 
-    ok, _ = preflight("feishu", PREFLIGHTS, get=get_of(ENV_OK), importable=lambda m: True)
+    ok, lines = preflight("feishu", PREFLIGHTS, get=get_of(ENV_OK), importable=lambda m: True)
     check("飞书齐全 → 通过", ok)
+    check("说明鉴权由飞书后台控制", any("可用范围" in x for x in lines))
 
     bad = dict(ENV_OK, SLACK_BOT_TOKEN="xapp-swapped", SLACK_APP_TOKEN="xoxb-swapped")
     ok, lines = preflight("slack", PREFLIGHTS, get=get_of(bad))
     check("Slack 两个 token 填反 → 拒绝", not ok)
     check("说出了 xoxb 前缀要求", any("xoxb-" in x for x in lines))
 
-    ok, lines = preflight("feishu", PREFLIGHTS, get=get_of(dict(
-        ENV_OK, FEISHU_USER_LABELS="ou_aaaa1111=张三")), importable=lambda m: True)
-    check("白名单显示名生效", any("张三" in x for x in lines))
-    check("没配名字的只露尾号", any("…2222" in x for x in lines))
-    check("不整条打印 open_id", not any("ou_bbbb2222" in x for x in lines))
+    ok, lines = preflight("slack", PREFLIGHTS, get=get_of(ENV_OK))
+    check("Slack 齐全、无本地白名单 → 通过", ok)
+    check("说明鉴权由 Slack 工作区控制", any("工作区成员" in x for x in lines))
 
 
 # ---------------- 4. 控制目录 ----------------

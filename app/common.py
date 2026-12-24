@@ -204,13 +204,10 @@ def prune_inbox_files(max_keep=None, base_dir=None, log_fn=None):
 
 
 def parse_list(s):
-    """逗号分隔的 ID 列表 → 集合。**只认非空项**。
+    """逗号分隔的 ID 列表 → 集合。**只认非空项**（`, ,` 与空串等价）。
 
-    ⚠️ 启动闸门和消息鉴权必须用**同一个**解析结果。早先闸门只看 `s.strip()` 是否非空，
-    鉴权却把字符串解析成集合 —— 两边对"空"的定义不一致：
-    `WECOM_ALLOWED_USERIDS=", ,"` 能**通过启动闸门**，解析出来却是空集，
-    而 `if self.allow_users and …` 把空集当成"不限制" ⇒ 谁都能指挥。
-    （2026-10-29 外部代码复核指出，已用代码复现。）
+    仍用于 API 层的 `allow_users` / `allow_chats` 可选过滤与 `CC_APPROVAL_AUTO_USERS`；
+    各平台入口不再从 `.env` 白名单喂入这些参数（鉴权交给平台后台）。
     """
     return {x.strip() for x in (s or "").split(",") if x.strip()}
 
@@ -222,24 +219,6 @@ def env_bool(get, key, default=True):
     """
     v = (get(key, "1" if default else "0") or "").strip().lower()
     return v not in ("0", "false", "no", "off", "")
-
-
-def mask_id(uid):
-    """只露尾号的写法。用在不该整条打印 ID 的地方（比如会出现在群聊里的回执）。"""
-    uid = str(uid or "")
-    return f"…{uid[-4:]}" if len(uid) > 4 else "…"
-
-
-def render_whitelist(ids, labels):
-    """把白名单渲染成"名字 / 露尾号"，返回 `(名字列表, 没配名字的人数)`。
-
-    `userid` / `open_id` 属于"只在命令之间流转"的东西 —— 但它又要能被发起人
-    **自己核对**（他不在名单里，切过去就回不来了）。所以有显示名就用显示名，
-    没有就只露尾号。
-    """
-    ids = sorted(ids)
-    names = [labels.get(i) or mask_id(i) for i in ids]
-    return names, sum(1 for i in ids if not labels.get(i))
 
 
 def parse_labels(s):
@@ -408,27 +387,3 @@ def write_gate_shims(out_dir=None, python_exe=None, names=GATE_SHIM_NAMES):
     return made
 
 
-def whitelist_gate(allowed, allow_anyone, key="WECOM_ALLOWED_USERIDS",
-                   what="userid", anyone_key="WECOM_ALLOW_ANYONE"):
-    """启动闸门：白名单为空就**拒绝启动**（fail-closed）。
-
-    为什么不是"警告一下继续跑"：空白名单意味着谁都能指挥它，而档位一旦是全自动，
-    就等于把这台机器交出去。所以"没配"必须等于"起不来"，想开放得显式写
-    `WECOM_ALLOW_ANYONE=1` —— 让开放成为一次有意识的选择。
-
-    判据是**解析后的集合**（`parse_list`），不是原始字符串 —— 见 `parse_list` 的注释。
-
-    返回 None = 放行；返回字符串 = 拒绝启动的原因。
-    单独抽成函数是为了能被单测直接调（`main()` 还牵着平台凭据和互斥量，整段不好测）。
-
-    `key` / `what` / `anyone_key` 是给第二个平台用的：飞书的白名单是 **open_id**，
-    企微是 userid —— 同一个判据，配置名不同。默认值保持企微原文案不变。
-    """
-    if parse_list(allowed):
-        return None
-    if allow_anyone:
-        return None
-    return (f"{key} 为空 —— 拒绝启动。"
-            "白名单是唯一的鉴权（群里的 @ 只是消息路由，不是身份）。"
-            f"请填上允许指挥的 {what}（逗号分隔）；"
-            f"确实要让所有人都能用，就显式设 {anyone_key}=1。")

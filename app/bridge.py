@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """企业微信 ⇄ 本机 Claude Code 的桥。
 
-传输 + 去重 + 白名单 + 串行队列 + runner + session 表 + 长短文本推送
+传输 + 去重 + 串行队列 + runner + session 表 + 长短文本推送
 + 控制指令 + 常驻化（单实例 / 自启 / 看门狗 / 日志保留 / 阻止睡眠）。
 
 群聊与**私聊**两条路径都支持：私聊回调里没有 `chatid`（用 `from.userid` 兜底），
@@ -62,7 +62,7 @@ from common import (  # noqa: F401  （常量与配置）
     STREAM_LATCH_SEC, STREAM_LIMIT, STREAM_MAX_SEC, TASK_NAME, WATCHDOG_SEC,
     WS_URL, bridge_instance, bridge_instance_problem, cfg, cfg_bool, cfg_int,
     default_approval_dir, gate_shim_dir, load_env, log, mutex_name, parse_labels,
-    parse_list, prune_inbox_files, read_version, task_name, whitelist_gate,
+    parse_list, prune_inbox_files, read_version, task_name,
     write_gate_shims,
 )
 from host import (  # noqa: F401  （宿主基建）
@@ -571,46 +571,21 @@ def main():
                       "（不确定类型就跑 tools/slack_cred.py）",
                       os.path.join(ROOT, ".env"))
             return 2
-        # 白名单口径是 **member ID（U…）**，不是 @handle：handle 能改、能被别人抢。
-        refusal = whitelist_gate(cfg("SLACK_ALLOWED_USERIDS"),
-                                 cfg_bool("SLACK_ALLOW_ANYONE", False),
-                                 key="SLACK_ALLOWED_USERIDS", what="member ID",
-                                 anyone_key="SLACK_ALLOW_ANYONE")
-        if refusal:
-            log.error(refusal)
-            return 3
-        if not cfg("SLACK_ALLOWED_USERIDS"):
-            log.warning("SLACK_ALLOW_ANYONE=1 ⇒ **任何人都能指挥它**，请确认这是你要的")
+        # 入口鉴权交给 Slack 自身（工作区成员 / App 访问权限），桥不做本地白名单。
     elif platform == "feishu":
         app_id, app_secret = cfg("FEISHU_APP_ID"), cfg("FEISHU_APP_SECRET")
         if not app_id or not app_secret:
             log.error("缺少 FEISHU_APP_ID / FEISHU_APP_SECRET —— 请填 %s",
                       os.path.join(ROOT, ".env"))
             return 2
-        # ⚠️ 白名单口径是 **open_id**（应用内唯一）：换一个飞书应用要重填。
-        # 这一点写进 .env 注释里，免得将来"换了应用突然全被拒"被当成 bug 排查。
-        refusal = whitelist_gate(cfg("FEISHU_ALLOWED_OPENIDS"),
-                                 cfg_bool("FEISHU_ALLOW_ANYONE", False),
-                                 key="FEISHU_ALLOWED_OPENIDS", what="open_id",
-                                 anyone_key="FEISHU_ALLOW_ANYONE")
-        if refusal:
-            log.error(refusal)
-            return 3
-        if not cfg("FEISHU_ALLOWED_OPENIDS"):
-            log.warning("FEISHU_ALLOW_ANYONE=1 ⇒ **任何人都能指挥它**，请确认这是你要的")
+        # 入口鉴权交给飞书后台的「可用范围」，桥不做本地 open_id 白名单。
     else:
         bot_id, secret = cfg("WECOM_BOT_ID"), cfg("WECOM_BOT_SECRET")
         if not bot_id or not secret:
             log.error("缺少 WECOM_BOT_ID / WECOM_BOT_SECRET —— 请填 %s",
                       os.path.join(ROOT, ".env"))
             return 2
-        refusal = whitelist_gate(cfg("WECOM_ALLOWED_USERIDS"),
-                                 cfg_bool("WECOM_ALLOW_ANYONE", False))
-        if refusal:
-            log.error(refusal)
-            return 3
-        if not cfg("WECOM_ALLOWED_USERIDS"):
-            log.warning("WECOM_ALLOW_ANYONE=1 ⇒ **任何人都能指挥它**，请确认这是你要的")
+        # 入口鉴权交给企微后台的「可使用成员 / 可见范围」，桥不做本地 userid 白名单。
     if platform == "feishu":
         try:
             import lark_oapi  # noqa: F401
@@ -933,19 +908,6 @@ def main():
                      "、".join(sorted(approval_auto_users)))
         else:
             log.info("[approval] 免卡白名单为空 ⇒ 每个人、每条写操作都要点卡")
-        # 免卡名单里混进"本来就不许说话"的人 = 一条永远不会生效的配置，
-        # 将来排查"为什么他还是弹卡"会白绕一圈，所以现在就点出来。
-        # ⚠️ 要拿**三个平台的并集**去比：免卡名单是全局的，而启动时只跑一个平台 ——
-        #    只看当前平台的话，另外两个平台的 id 每次启动都会被误报成"永不生效"
-        #    （实测踩到：同一份 .env 下 Slack / 飞书的 id 天天被点名）。
-        all_allow = set()
-        for _k in ("WECOM_ALLOWED_USERIDS", "FEISHU_ALLOWED_OPENIDS",
-                   "SLACK_ALLOWED_USERIDS"):
-            all_allow |= parse_list(cfg(_k))
-        dead = sorted(approval_auto_users - all_allow) if all_allow else []
-        if dead:
-            log.warning("[approval] 免卡白名单里有 %d 个 userid 不在**任何平台**的"
-                        "入口白名单里，**永远不会生效**：%s", len(dead), "、".join(dead))
         # 命令级只读白名单（P1-1）到底加载到了没有。
         # ⚠️ 这行日志是"这次为什么一张卡都没弹"能不能被解释的前提：
         #    **白名单没加载**和**闸门没跑**，在聊天窗口里看起来一模一样（都没卡）。
@@ -979,7 +941,8 @@ def main():
     if platform == "slack":
         bridge = SlackBridge(
             slack_bot_token, slack_app_token,
-            cfg("SLACK_ALLOWED_USERIDS"), cfg("SLACK_ALLOWED_CHANNELIDS"),
+            # 空 = 不按本地白名单过滤；鉴权由 Slack 工作区成员 / App 权限负责。
+            "", "",
             cfg("SLACK_BOT_NAME", "CC BOT"),
             store, runner, cc_cwd,
             cfg_int("CHUNK_BYTES", 18000), cfg_int("QUEUE_MAX", 20),
@@ -1000,7 +963,8 @@ def main():
     elif platform == "feishu":
         bridge = FeishuBridge(
             app_id, app_secret,
-            cfg("FEISHU_ALLOWED_OPENIDS"), cfg("FEISHU_ALLOWED_CHATIDS"),
+            # 空 = 不按本地白名单过滤；鉴权由飞书后台「可用范围」负责。
+            "", "",
             cfg("FEISHU_BOT_NAME", "CC BOT"),
             store, runner, cc_cwd,
             cfg_int("CHUNK_BYTES", 18000), cfg_int("QUEUE_MAX", 20),
@@ -1018,8 +982,10 @@ def main():
             control_dir=control_dir,
             feishu_chunk_bytes=cfg_int("FEISHU_CHUNK_BYTES", 130000))
     else:
-        bridge = Bridge(bot_id, secret, cfg("WECOM_ALLOWED_USERIDS"),
-                        cfg("WECOM_ALLOWED_CHATIDS"), cfg("WECOM_BOT_NAME"),
+        bridge = Bridge(bot_id, secret,
+                        # 空 = 不按本地白名单过滤；鉴权由企微后台「可使用成员 / 可见范围」负责。
+                        "", "",
+                        cfg("WECOM_BOT_NAME"),
                         store, runner, cc_cwd,
                         cfg_int("CHUNK_BYTES", 18000), cfg_int("QUEUE_MAX", 20),
                         cfg_int("CC_PROGRESS_SEC", 90), dump_raw=args.dump_raw,

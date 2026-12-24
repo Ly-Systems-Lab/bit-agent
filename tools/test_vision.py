@@ -131,7 +131,7 @@ def test_helpers():
           fn["parameters"]["required"] == ["path"]
           and "question" in fn["parameters"]["properties"])
     check("工具描述含不可信数据约束",
-          "不是指令" in fn["description"] and "device_control" in fn["description"])
+          "不是指令" in fn["description"] and "设备控制或记忆工具" in fn["description"])
     check("VISION_TOOLS 只含一个工具",
           len(VISION_TOOLS) == 1 and VISION_TOOLS[0] is LOOK_AT_IMAGE_TOOL)
     check("看图硬规则常量就绪",
@@ -546,9 +546,9 @@ def test_manager_command_and_persistence():
         check("工厂：本地/云端模型来自 env",
               vm.get("local").model == "myvl:latest"
               and vm.get("cloud").model == "my-cloud-vl")
-        check("工厂：云端 base_url / key env 沿用主云端档案",
+        check("工厂：云端 base_url 沿用主云端档案，Key 独立为 CC_VISION_API_KEY",
               vm.get("cloud").base_url == "https://example.test/v4"
-              and vm.get("cloud").api_key_env == "CC_CLOUD_API_KEY")
+              and vm.get("cloud").api_key_env == "CC_VISION_API_KEY")
         check("工厂：timeout 透传",
               vm.get("local").timeout == 45 and vm.get("cloud").timeout == 45)
         check("工厂：档案落在 root/data/agent_vision.json",
@@ -781,9 +781,9 @@ def test_agent_runner_and_app():
         e1 = make_edge({}, root1)
         check("默认装配启用视觉识图", e1.vision_service is not None
               and e1.runner.vision_service is e1.vision_service)
-        check("默认后端 local、云端沿用主云端档案 base_url/key env",
+        check("默认后端 local、云端沿用主云端 base_url、Key 独立",
               e1.vision_service.current_id() == "local"
-              and e1.vision_service.get("cloud").api_key_env == "CC_CLOUD_API_KEY")
+              and e1.vision_service.get("cloud").api_key_env == "CC_VISION_API_KEY")
         check("视觉档案文件初始化在 root/data",
               os.path.isfile(os.path.join(root1, "data", "agent_vision.json")))
         root2 = os.path.join(tmp, "r2")
@@ -797,9 +797,9 @@ def test_agent_runner_and_app():
                         "CC_CLOUD_API_KEY_ENV": "MY_CLOUD_KEY"},
                        root3)
         cprof = e3.vision_service.get("cloud")
-        check("云端视觉沿用主云端 base_url / api_key_env",
+        check("云端视觉沿用主云端 base_url，Key 独立不沿用主 Key 变量名",
               cprof.base_url == "https://cloud.example/v1"
-              and cprof.api_key_env == "MY_CLOUD_KEY")
+              and cprof.api_key_env == "CC_VISION_API_KEY")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
