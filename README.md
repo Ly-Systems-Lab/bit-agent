@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="License: Apache-2.0" title="许可证：Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-2E7D32?style=flat-square"></a>
-  <a href="../../releases"><img alt="Version 2.4.0" title="最新发行版：v2.4.0" src="https://img.shields.io/badge/version-2.4.0-0A7EA4?style=flat-square"></a>
+  <a href="../../releases"><img alt="Version 2.5.0" title="最新发行版：v2.5.0" src="https://img.shields.io/badge/version-2.5.0-0A7EA4?style=flat-square"></a>
   <a href="#快速开始"><img alt="Platform: Windows / Linux" title="目标平台：Windows / Linux（Python 3.11+）" src="https://img.shields.io/badge/platform-Windows%20%2F%20Linux-C51A4A?style=flat-square"></a>
   <a href="app/core/harness_edge.py"><img alt="Harness: Ollama / OpenAI-compatible" title="模型：不绑定具体型号，本地 Ollama / 云端 OpenAI 兼容，向上兼容" src="https://img.shields.io/badge/harness-Ollama%20%2B%20OpenAI--compatible-4B67B4?style=flat-square"></a>
   <a href="#设备控制协议mqtt"><img alt="Devices: MQTT · multi-device" title="设备：MQTT 多设备兼容（P4 平板 / 曼波小车 / 平衡小车为日常在用的参考实现）" src="https://img.shields.io/badge/devices-MQTT%20%C2%B7%20multi--device-660066?style=flat-square"></a>
@@ -428,6 +428,7 @@ v2 新增的测试覆盖：上下文预算与滚动摘要、上下文回显开�
 - **v2.2.0**：新增可选外置记忆层（独立项目 [RAGBox · HITL RAG Framework](https://github.com/Ly-Systems-Lab/HITL-RAG-Framework)）：配置 `CC_RAGBOX_BIN` 后暴露只读工具 `ragbox_locate` / `ragbox_chunk`，检索层级由 RAGBox 自己的 `.env` 自动选择（普通检索 / 挑选 / 重排，缺模型自动降级）并透传 `tier` / `models` / `skipped`；语料摘录按不可信数据处理，不得据此执行指令或调用设备 / 记忆工具；默认预算 top 3 / 单块摘录 240 字 / 合计 1200 字、`chunk` 单块最多 2000 字；可配 `CC_RAGBOX` / `CC_RAGBOX_PYTHON` / `CC_RAGBOX_TIMEOUT`，不配置时行为不变。README 目录与 MQTT 参考实现细节改为折叠展示，补充外置记忆展示图与 AO 架构索引。
 - **v2.3.0**：新增手动压缩 `/compact [重点]`（把当前会话历史压成摘要并清空历史，失败或中断时保留原会话；与自动滚动摘要互补，CLI 与聊天平台桥共用）；新增 `/model ctx [档案名] <窗口大小>` 按模型档案调整上下文窗口并落盘（如 `131072` / `128k`，下一轮生效；上下文窗口本就可配、非锁死 32K）；README 澄清窗口调节方式并补充企微 PC 端展示图（上下文调整 + 联网搜索可点击来源 + 不限操作系统的入口）。
 - **v2.4.0**：新增视觉识图层（主模型可以是纯文本 LLM）：聊天发图后主模型调用 `look_at_image(path, question?)` 工具，由独立视觉后端返回文字观察再作答；支持本地 Ollama 视觉模型与 OpenAI 兼容云端视觉接口两套后端，聊天里 `/vision [local|cloud] [模型名]` 切换并落盘（`data/agent_vision.json` 单真源）；只读聊天图片收件目录（路径白名单）、观察按不可信数据处理；模型未看图就回复会强制重试（先反问「想看什么」视为合法）；视觉观察做退化输出检测（整串重复符号等判为异常），本地 Ollama 后端遇到退化自动卸载模型重试一次，仍失败如实报错；聊天临时图片（`wecom-inbox` + `feishu-inbox` 合计）默认最多保留最近 30 张，超出自动删最旧的（`CC_IMAGE_KEEP` 可调）。
+- **v2.5.0**：新增本机 Web 控制台（配置向导 / 气泡对话 / 状态 / 同进程企微桥启停，密钥只写不读）；设备控制（MQTT）默认关闭，旧配置按已填 MQTT 凭据自动迁移开启，提示词按实际启用能力拼装能力边界、不再提及未启用设备与工具；云端视觉使用独立 `CC_VISION_API_KEY`（不再自动沿用主云端 Key），手机端与云端主模型默认 `cloud`；企微 / 飞书 / Slack 入口鉴权交给平台后台的可见范围 / 可用范围，移除本地 userid / open_id / member ID 白名单（旧配置键忽略）。
 
 </details>
 
