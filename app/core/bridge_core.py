@@ -27,6 +27,7 @@ from core.platform_switch import platform_list_text
 from core.exec_identity import describe as _exec_identity
 from core.harness_caps import HarnessCaps, legacy_caps
 from core.harness_edge import format_compact_result
+from core.agent_vision import build_image_prompt
 from core.task_bus import Reassembler, split_text
 from core.text import _looks_like_resume_failure, safe_to_retry_resume
 
@@ -3518,33 +3519,14 @@ class CoreMixin:
         · 企微：回调里带直链（可能是密文）⇒ `_image_prompt()` 自己下载
         · 飞书：回调里**没有直链**，只有 `image_key` ⇒ 平台层用开放平台 API
           下载后落盘，再调这里（见平台层的取图实现）
+        · Web：上传接口落盘后调同一份文案（见 `web.py`）
+
+        实际文案在 `core.agent_vision.build_image_prompt` —— 两处必须保持同一格式，
+        `harness_edge` 的视觉重试闸门才认得出 `IMAGE_PROMPT_MARK`。
         """
-        if self._vision_tool_enabled():
-            # 比特 Agent（ollama / openai harness）：主模型可能是纯文本 LLM，
-            # 识图由 `look_at_image` 工具（视觉后端）完成 —— 提示直接点名该工具。
-            hint = (f"[用户在聊天里发来一张图片，已存到本机：{path}"
-                    f"（{total / 1024:.0f} KB，{ext[1:].upper()}）。"
-                    f"请先调用 look_at_image 工具（path 参数原样填这个路径）"
-                    f"看清图片内容，再回应用户。不要说自己看不到图片，也不要凭文件名"
-                    f"或上下文猜图片内容；如果工具返回失败，就如实告诉用户看不了及原因。"
-                    f"如果用户只发了图片、没说想让你做什么，可以先用一句话简述看到了"
-                    f"什么、再问他想让你做什么；也可以先反问他想看什么。]")
-        else:
-            # ⚠️ 提示语**不能写死某个 harness 的工具名**（2026-11-12 取长补短）：
-            #    Claude Code 里读图是 `Read`，DSH 里是 `read_image`，写错工具名会让模型
-            #    白白试错一轮。这里主句只说"你自己的读图工具"，名字降为**例子**。
-            #    而且「能不能真看见」取决于**模型是否声明支持图像输入** ——
-            #    不支持时那个工具会明确报错，所以这里**不承诺**"一定能看清"。
-            hint = (f"[用户在聊天里发来一张图片，已存到本机：{path}"
-                    f"（{total / 1024:.0f} KB，{ext[1:].upper()}）。"
-                    f"请先用你自己的读图工具打开它看清楚，再回应用户"
-                    f"（不同运行环境里名字不同，例如 `Read` 或 `read_image`）。"
-                    f"如果你的运行环境或模型不支持图像输入，那个工具会明确报错 —— 那就如实说"
-                    f"「我看不到图片内容」、请用户补充文字描述；不要凭文件名或上下文猜图片内容。"
-                    f"如果用户除了图片没写别的，就说明你看到了什么、并问他想让你做什么。]")
-        if (caption or "").strip():
-            hint += f"\n\n用户附言：{caption.strip()}"
-        return hint
+        return build_image_prompt(
+            path, total, ext, caption=caption,
+            vision_tool_enabled=self._vision_tool_enabled())
 
     def _image_local_prompt(self, job, caption=""):
         """`image_local` 已经落盘的情形：判格式 → 改成正确扩展名 → 拼提示。

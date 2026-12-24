@@ -29,6 +29,7 @@
 """
 
 import collections
+import copy
 import json
 import os
 import queue
@@ -688,6 +689,48 @@ def new_shared():
     }
 
 
+# —— 会话快照 / 恢复（Web 控制台持久化用；不改变运行时行为）——
+
+def session_snapshot(shared, sid):
+    """取某个会话的规范化历史与摘要（深拷贝，供落盘）。"""
+    if not shared or not sid:
+        return [], ""
+    with shared["lock"]:
+        hist = shared.get("histories", {}).get(sid)
+        summary = (shared.get("summaries") or {}).get(sid, "")
+        return copy.deepcopy(hist or []), (summary or "")
+
+
+def session_restore(shared, sid, history=None, summary=""):
+    """把落盘的历史与摘要装回共享表（覆盖该 sid 的旧内存内容）。"""
+    if not shared or not sid:
+        return
+    with shared["lock"]:
+        histories = shared.setdefault("histories", collections.OrderedDict())
+        summaries = shared.setdefault("summaries", {})
+        if history:
+            histories[sid] = copy.deepcopy(history)
+            histories.move_to_end(sid)
+        else:
+            histories.pop(sid, None)
+        if summary:
+            summaries[sid] = summary
+        else:
+            summaries.pop(sid, None)
+        while len(histories) > MAX_SESSIONS:
+            old_sid, _ = histories.popitem(last=False)
+            summaries.pop(old_sid, None)
+
+
+def session_drop(shared, sid):
+    """从内存共享表移除某个会话（删除会话时用）。"""
+    if not shared or not sid:
+        return
+    with shared["lock"]:
+        shared.get("histories", {}).pop(sid, None)
+        (shared.get("summaries") or {}).pop(sid, None)
+
+
 class EdgeRunner:
     """比特 Agent 公共基类。子类实现 `_build_messages` / `_chat` / `_clone_kwargs`。"""
 
@@ -1152,6 +1195,15 @@ class EdgeRunner:
                 break
 
     # —— 会话历史 ——
+
+    def session_snapshot(self, sid):
+        return session_snapshot(self._shared, sid)
+
+    def session_restore(self, sid, history=None, summary=""):
+        session_restore(self._shared, sid, history, summary)
+
+    def session_drop(self, sid):
+        session_drop(self._shared, sid)
 
     def _histories_get(self, sid):
         """取（或新建）某个会话的历史列表；整个表按最久未用淘汰。"""

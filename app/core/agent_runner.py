@@ -18,7 +18,8 @@ import time
 from common import log
 from core.harness_caps import HarnessCaps
 from core.harness_edge import (
-    REMEMBER_TOOL, TOOLS, build_hard_rules, new_shared)
+    REMEMBER_TOOL, TOOLS, build_hard_rules, new_shared,
+    session_drop, session_restore, session_snapshot)
 from core.harness_ollama import OllamaRunner
 from core.harness_openai import OpenAiRunner
 from core.agent_vision import VISION_TOOLS
@@ -134,6 +135,15 @@ class EdgeAgentRunner:
             return self.manager.current().model or "(未配置)"
         except Exception:                          # noqa: BLE001
             return "(未知)"
+
+    def session_snapshot(self, sid):
+        return session_snapshot(self._shared, sid)
+
+    def session_restore(self, sid, history=None, summary=""):
+        session_restore(self._shared, sid, history, summary)
+
+    def session_drop(self, sid):
+        session_drop(self._shared, sid)
 
     def clear_stop(self):
         with self._lock:

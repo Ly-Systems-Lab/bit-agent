@@ -8,8 +8,8 @@
   · 给手机 / 小白用户一个网页：固定配置向导（`.env` 白名单字段）+ 气泡对话页
     （流式工具进度）+ 状态页；
   · 默认只监听 127.0.0.1，API 用启动时生成的随机令牌 + 同源校验保护；
-  · 阶段 0 在 PC 上托管企业微信机器人（同进程线程、共享 EdgeApp），后续阶段再接
-    Android 薄壳 + proot 运行时。
+  · 可在 PC 上托管企业微信机器人（同进程线程、共享 EdgeApp），也可由
+    Android 薄壳 + proot 运行时承载。
 
 用法：
     python -X utf8 app/web.py                 # http://127.0.0.1:8787
@@ -17,8 +17,10 @@
     python -X utf8 app/web.py --env-file /path/to/.env   # 测试/多实例（可选）
 
 约定：
-  · `.env` 在进程启动时读取；在配置页保存后会用新配置重建 EdgeApp（等价重启），
-    聊天会话会重置为新会话；运行中的平台桥会先停止、保存后再按原状态/自动启动项拉起；
+  · `.env` 在进程启动时读取；在配置页保存后会用新配置重建 EdgeApp，但当前会话与
+    历史会保留；运行中的平台桥会先停止、保存后再按原状态/自动启动项拉起；
+  · Web 会话与上传图片持久化在本机 `data/` 下（保留最近 50 个会话，刷新页面
+    或服务重启后仍可继续）；平台桥自身不改动；
   · 密钥只写不读：浏览器只会看到「已保存 / 未填写」，不会拿到明文；
   · 不把 Web 控制台做成终端：对话页走 EdgeApp 流式工具进度，斜杠命令与 CLI 同语义。
 """
@@ -36,12 +38,14 @@ import sys
 import threading
 import time
 import urllib.parse
-import uuid
 import webbrowser
 
 from common import ROOT, read_version
 from core import context_footer
 from core.agent_models import ModelProfile, probe_profile
+from core.agent_vision import (
+    VISION_MAX_BYTES, build_image_prompt, detect_image_mime,
+)
 from core.edge_app import build_edge_agent
 from core.harness_edge import format_compact_result
 from web_bridge import BridgeError, WeComBridgeHost
@@ -50,11 +54,13 @@ from web_config import (
     save_config as _save_config_file, _atomic_write_bytes,
     sync_model_store, sync_vision_store, validate_and_prepare,
 )
+from web_sessions import MAX_SESSIONS, WebSessionStore, new_session_id
 
 import common as _common
 
 WEB_PORT_DEFAULT = 8787
 WEB_MAX_BODY = 2 * 1024 * 1024
+WEB_IMAGE_MAX_BYTES = VISION_MAX_BYTES
 
 PROJECT_GITHUB = "https://github.com/Ly-Systems-Lab/bit-agent"
 PROJECT_GITEE = "https://gitee.com/LY115LY/bit-agent"
@@ -91,7 +97,7 @@ def _active_tools(edge):
 
 
 def _new_session_id():
-    return "web-" + uuid.uuid4().hex[:16]
+    return new_session_id()
 
 
 def reconfigure_stdio():
@@ -136,7 +142,15 @@ def setup_logging(verbose=False):
 
 
 class BusyError(Exception):
-    """当前有对话/压缩在进行，不能同时改配置或开新会话。"""
+    """当前有对话/压缩在进行，不能同时改配置或切换会话。"""
+
+
+class SessionError(Exception):
+    """会话不存在或不可操作。"""
+
+
+class ImageError(Exception):
+    """Web 图片上传 / 校验失败（中文，直接回给用户）。"""
 
 
 HELP_TEXT = """\
@@ -161,7 +175,8 @@ class WebRuntime:
     def __init__(self, root=None, env_path=None, environ=None,
                  sync_common_env=None, edge_factory=None, probe_fn=None,
                  bridge_factory=None, bridge_mutex_fn=None,
-                 auto_start_bridge=None, bridge_environ=None):
+                 auto_start_bridge=None, bridge_environ=None,
+                 session_store=None):
         self.root = os.path.abspath(root or ROOT)
         self.env_path = os.path.abspath(
             env_path or os.path.join(self.root, ".env"))
@@ -189,8 +204,16 @@ class WebRuntime:
             self._env["CC_HARNESS"] = "openai"
         self._sync_common_env()
         self._edge = self._build_edge(self._env)
-        self.session_id = _new_session_id()
+        self._sessions = session_store or WebSessionStore(
+            self.root, max_sessions=MAX_SESSIONS, log_fn=self._log)
+        cur = self._sessions.get_current()
+        if not cur:
+            existing = self._sessions.list_sessions(limit=1)
+            cur = existing[0]["id"] if existing else new_session_id()
+        self.session_id = cur
+        self._sessions.set_current(cur)
         self._last_usage = None
+        self._restore_session_into_runner(cur)
 
         self._bridge = WeComBridgeHost(
             self.root, get_env=lambda: self._env,
@@ -228,6 +251,178 @@ class WebRuntime:
         if self._edge_factory is not None:
             return self._edge_factory(env, get, gi, gb)
         return build_edge_agent(get, gi, gb, env=env, root=self.root)
+
+    # ---------------- 本地会话 / 图片存储 ----------------
+
+    def _restore_session_into_runner(self, sid):
+        """把某会话的持久化上下文装回当前 Runner 的共享历史表。"""
+        if not sid:
+            return
+        rec = self._sessions.get_session(sid)
+        runner = getattr(self._edge, "runner", None)
+        fn = getattr(runner, "session_restore", None)
+        if not callable(fn):
+            return
+        try:
+            fn(sid, (rec or {}).get("history") or [],
+               (rec or {}).get("summary") or "")
+        except Exception as e:                     # noqa: BLE001
+            self._log.warning("[web] 恢复会话上下文失败：%s", e)
+
+    def _snapshot_session(self, sid):
+        """读取某会话当前的规范化历史与摘要；无能力/失败返回 `(None, None)`。"""
+        runner = getattr(self._edge, "runner", None)
+        fn = getattr(runner, "session_snapshot", None)
+        if not callable(fn):
+            return None, None
+        try:
+            hist, summary = fn(sid)
+            return hist, summary
+        except Exception as e:                     # noqa: BLE001
+            self._log.warning("[web] 读取会话上下文失败：%s", e)
+            return None, None
+
+    @staticmethod
+    def _detail_from_record(sid, rec):
+        if rec is None:
+            return {"id": sid, "title": "新会话", "messages": [],
+                    "count": 0, "created_at": None, "updated_at": None}
+        msgs = list(rec.get("messages") or [])
+        return {"id": rec["id"], "title": rec.get("title") or "新会话",
+                "messages": msgs, "count": len(msgs),
+                "created_at": rec.get("created_at"),
+                "updated_at": rec.get("updated_at")}
+
+    def sessions_payload(self):
+        with self._state_lock:
+            cur = self.session_id
+        return {"ok": True, "current_id": cur,
+                "sessions": self._sessions.list_sessions()}
+
+    def session_detail(self, sid=None):
+        with self._state_lock:
+            cur = self.session_id
+        target = (sid or cur or "").strip() or cur
+        rec = self._sessions.get_session(target)
+        if rec is None and target != cur:
+            return None
+        return self._detail_from_record(target, rec)
+
+    def switch_session(self, sid):
+        sid = str(sid or "").strip()
+        if not sid:
+            raise SessionError("缺少会话 ID")
+        if not self._chat_lock.acquire(blocking=False):
+            raise BusyError("当前有对话在进行，请先等待完成或停止后再切换会话。")
+        try:
+            rec = self._sessions.get_session(sid)
+            if rec is None:
+                raise SessionError("会话不存在或已被删除")
+            with self._state_lock:
+                self.session_id = sid
+                self._last_usage = None
+                self._sessions.set_current(sid)
+                self._restore_session_into_runner(sid)
+            return self._detail_from_record(sid, rec)
+        finally:
+            self._chat_lock.release()
+
+    def delete_session(self, sid):
+        sid = str(sid or "").strip()
+        if not sid:
+            raise SessionError("缺少会话 ID")
+        if not self._chat_lock.acquire(blocking=False):
+            raise BusyError("当前有对话在进行，请先等待完成或停止后再删除会话。")
+        try:
+            with self._state_lock:
+                cur = self.session_id
+            exists = self._sessions.has_session(sid)
+            if not exists and sid != cur:
+                raise SessionError("会话不存在或已被删除")
+            self._sessions.delete_session(sid)
+            runner = getattr(self._edge, "runner", None)
+            drop = getattr(runner, "session_drop", None)
+            if callable(drop):
+                try:
+                    drop(sid)
+                except Exception:                  # noqa: BLE001
+                    pass
+            if sid == cur:
+                remaining = self._sessions.list_sessions(limit=1)
+                new_sid = remaining[0]["id"] if remaining else new_session_id()
+                with self._state_lock:
+                    self.session_id = new_sid
+                    self._last_usage = None
+                    self._sessions.set_current(new_sid)
+                    self._restore_session_into_runner(new_sid)
+            with self._state_lock:
+                now_sid = self.session_id
+            return self._detail_from_record(
+                now_sid, self._sessions.get_session(now_sid))
+        finally:
+            self._chat_lock.release()
+
+    # ---------------- 上传图片 ----------------
+
+    def upload_image(self, data, original_name=""):
+        vs = getattr(self._edge, "vision_service", None)
+        if vs is None:
+            raise ImageError("视觉识图未启用（CC_VISION=0），暂时不能发送图片。")
+        if not isinstance(data, (bytes, bytearray)) or not data:
+            raise ImageError("图片内容为空")
+        if len(data) > WEB_IMAGE_MAX_BYTES:
+            raise ImageError(
+                f"图片超过上限（{WEB_IMAGE_MAX_BYTES // (1024 * 1024)} MB）")
+        mime, ext = detect_image_mime(data[:16])
+        if not mime or not ext:
+            raise ImageError("格式不支持：只支持 PNG / JPEG / GIF / WebP / BMP 图片")
+        with self._state_lock:
+            sid = self.session_id
+        try:
+            return self._sessions.save_upload(
+                sid, bytes(data), mime, ext, original_name=original_name)
+        except Exception as e:                     # noqa: BLE001
+            raise ImageError(f"保存图片失败：{type(e).__name__}: {e}")
+
+    def get_attachment(self, attachment_id):
+        return self._sessions.get_attachment(attachment_id)
+
+    def _prepare_image_chat(self, image_id, caption):
+        aid = str(image_id or "").strip()
+        if not aid:
+            raise ImageError("缺少图片 ID")
+        found = self._sessions.get_attachment(aid)
+        if not found:
+            raise ImageError("图片不存在或已被清理，请重新选择")
+        meta, path = found
+        with self._state_lock:
+            sid = self.session_id
+        if meta.get("session_id") != sid:
+            raise ImageError("图片属于其他会话，请重新选择")
+        vs = getattr(self._edge, "vision_service", None)
+        if vs is None:
+            raise ImageError("视觉识图未启用（CC_VISION=0），暂时不能发送图片。")
+        try:
+            with open(path, "rb") as f:
+                head = f.read(16)
+            size = os.path.getsize(path)
+        except OSError as e:
+            raise ImageError(f"读取图片失败：{e}")
+        mime, ext = detect_image_mime(head)
+        if not mime or not ext:
+            raise ImageError("图片文件内容不是支持的格式")
+        if size > WEB_IMAGE_MAX_BYTES:
+            raise ImageError(
+                f"图片超过上限（{WEB_IMAGE_MAX_BYTES // (1024 * 1024)} MB）")
+        prompt = build_image_prompt(
+            path, size, ext, caption=caption, vision_tool_enabled=True)
+        display = {"id": meta["id"], "mime": mime,
+                   "name": meta.get("name") or ("image" + ext), "size": size}
+        return prompt, display
+
+    def validate_image_input(self, image_id):
+        # 仅做校验与归属检查（不触发模型调用）
+        self._prepare_image_chat(image_id, "")
 
     def _note(self, text):
         with self._notice_lock:
@@ -293,10 +488,12 @@ class WebRuntime:
                     self._env = new_env
                     self._edge = new_edge
                     self._sync_common_env()
-                    self.session_id = _new_session_id()
+                    # 保存配置不再重置会话：新 Runner 的共享历史表是新的，
+                    # 把当前会话的持久化上下文装回去，聊天记录继续保留。
                     self._last_usage = None
+                    self._restore_session_into_runner(self.session_id)
 
-                self._note("配置已保存并生效（对话已重置为新会话）")
+                self._note("配置已保存并生效（当前会话与历史已保留）")
                 restarted = False
                 auto = self._get_bool(self._env, "CC_WEB_AUTOSTART_BRIDGE", False)
                 if (was_running or auto) and self._has_wecom_creds(self._env):
@@ -307,7 +504,7 @@ class WebRuntime:
                         self._note(f"配置已保存，但企业微信机器人启动失败：{e}")
                 result = {
                     "ok": True,
-                    "message": "配置已保存并生效" +
+                    "message": "配置已保存并生效（当前会话与历史已保留）" +
                                ("；企业微信机器人已重新启动" if restarted else ""),
                     "restarted_bridge": restarted,
                 }
@@ -404,9 +601,13 @@ class WebRuntime:
         if not self._chat_lock.acquire(blocking=False):
             raise BusyError("当前有对话在进行，请先等待完成或停止后再开新会话。")
         try:
-            self.session_id = _new_session_id()
-            self._last_usage = None
-            return self.session_id
+            sid = new_session_id()
+            with self._state_lock:
+                self.session_id = sid
+                self._last_usage = None
+                self._sessions.set_current(sid)
+                self._restore_session_into_runner(sid)
+            return sid
         finally:
             self._chat_lock.release()
 
@@ -472,8 +673,12 @@ class WebRuntime:
             return "⚠️ 当前有对话在进行，请先等待完成或停止后再执行该命令。", False
         try:
             if low == "/new":
-                self.session_id = _new_session_id()
-                self._last_usage = None
+                sid = new_session_id()
+                with self._state_lock:
+                    self.session_id = sid
+                    self._last_usage = None
+                    self._sessions.set_current(sid)
+                    self._restore_session_into_runner(sid)
                 return ("已开新会话：下一轮不会记得之前的内容"
                         "（人格 / 长期记忆 / 模型档案不受影响）。"), True
             if low == "/model" or low.startswith("/model ") or low.startswith("/model\t"):
@@ -570,18 +775,73 @@ class WebRuntime:
             },
         }
 
-    def chat_events(self, text):
-        """生成对话事件（start / progress / done）；供 HTTP 流式输出消费。"""
+    def _persist_turn(self, sid, user_entry, assistant_text,
+                      assistant_ok=True, assistant_stopped=False,
+                      save_context=True):
+        """把一轮对话写入本地会话库（顺带更新模型上下文快照）。"""
+        if not sid:
+            return
+        try:
+            hist, summary = (self._snapshot_session(sid)
+                             if save_context else (None, None))
+            assistant = {"role": "assistant", "text": str(assistant_text or "")}
+            if assistant_ok is False:
+                assistant["kind"] = "error"
+            if assistant_stopped:
+                assistant["stopped"] = True
+            title_hint = (user_entry.get("text") or "").strip()
+            if not title_hint and user_entry.get("image"):
+                title_hint = "图片消息"
+            self._sessions.add_messages(
+                sid, [user_entry, assistant], title_hint=title_hint or None,
+                history=hist, summary=summary)
+        except Exception as e:                     # noqa: BLE001
+            self._log.exception("[web] 保存会话失败：%s", e)
+
+    def chat_events(self, text, image_id=""):
+        """生成对话事件（start / progress / done）；供 HTTP 流式输出消费。
+
+        支持一并传 `image_id`（`/api/upload` 的返回值）：只有图片没有文字也允许；
+        内部会把图片提示拼好后交给模型，同时把用户原话 + 图片元数据写进展示记录。
+        """
         text = (text or "").strip()
-        if not text:
+        image_id = str(image_id or "").strip()
+        if not text and not image_id:
             yield {"type": "done", "ok": False, "text": "请输入内容。"}
             return
-        if text.startswith("/"):
+
+        model_text = text
+        display_image = None
+        if image_id:
+            try:
+                model_text, display_image = self._prepare_image_chat(
+                    image_id, text)
+            except ImageError as e:
+                yield {"type": "done", "ok": False, "text": f"⚠️ {e}"}
+                return
+        elif text.startswith("/"):
+            before = self.session_id
             out, ok = self._run_command(text)
+            after = self.session_id
+            changed = after != before
+            low = text.lower()
+            if low not in ("/stop", "/quit", "/exit"):
+                ent = {"role": "user", "text": text}
+                if changed:
+                    if self._sessions.has_session(before):
+                        self._persist_turn(before, ent, out, assistant_ok=ok,
+                                           save_context=False)
+                else:
+                    self._persist_turn(before, ent, out, assistant_ok=ok)
             yield {"type": "command", "text": out}
-            yield {"type": "done", "ok": bool(ok), "text": out,
-                   "kind": "command"}
+            done = {"type": "done", "ok": bool(ok), "text": out,
+                    "kind": "command"}
+            if changed:
+                done["session_id"] = after
+                done["session_switched"] = True
+            yield done
             return
+
         if not self._chat_lock.acquire(blocking=False):
             raise BusyError("当前已有一轮对话在进行，请等待完成或先停止。")
         runner = None
@@ -593,15 +853,20 @@ class WebRuntime:
             if callable(clear):
                 clear()
             q = queue.Queue()
-            session_id = self.session_id
+            with self._state_lock:
+                session_id = self.session_id
+            user_entry = {"role": "user", "text": text}
+            if display_image:
+                user_entry["image"] = display_image
 
             def on_progress(desc, n_tools=0):
                 q.put({"type": "progress", "text": str(desc),
                        "n": int(n_tools or 0)})
 
             def work():
+                ev = {"type": "done", "ok": False, "text": "⚠️ 未知错误"}
                 try:
-                    res = runner.run(text, session_id, self.root,
+                    res = runner.run(model_text, session_id, self.root,
                                      on_progress=on_progress)
                     ev = self._result_event(res)
                 except Exception as e:             # noqa: BLE001
@@ -610,6 +875,10 @@ class WebRuntime:
                           "text": f"⚠️ 处理消息时出错：{type(e).__name__}: {e}"}
                 finally:
                     self._set_active(None)
+                self._persist_turn(
+                    session_id, user_entry, ev.get("text", ""),
+                    assistant_ok=ev.get("ok"),
+                    assistant_stopped=bool(ev.get("stopped")))
                 q.put(ev)
 
             worker = threading.Thread(target=work, daemon=True,
@@ -678,11 +947,13 @@ class WebRuntime:
         tools = _active_tools(edge)
         with self._notice_lock:
             notices = list(self._notices[-60:])
+        session_title = self._sessions.title_of(session_id) or "新会话"
         return {
             "ok": True,
             "version": read_version(),
             "uptime_sec": int(time.time() - self._started_at),
             "session_id": session_id,
+            "session_title": session_title,
             "chat_busy": self.chat_busy(),
             "model": model,
             "persona": persona,
@@ -817,6 +1088,39 @@ def _make_handler():
                 if path == "/api/config":
                     self._send_json(200, self.server.runtime.config_view())
                     return
+                if path == "/api/sessions":
+                    self._send_json(200, self.server.runtime.sessions_payload())
+                    return
+                if path == "/api/session/detail":
+                    qs = urllib.parse.parse_qs(
+                        urllib.parse.urlsplit(self.path).query)
+                    sid = (qs.get("session_id") or [""])[0]
+                    detail = self.server.runtime.session_detail(sid or None)
+                    if detail is None:
+                        self._send_json(404, {"ok": False,
+                                              "error": "会话不存在"})
+                    else:
+                        self._send_json(200, {"ok": True, "session": detail})
+                    return
+                if path.startswith("/api/attachment/"):
+                    aid = urllib.parse.unquote(
+                        path[len("/api/attachment/"):])
+                    found = self.server.runtime.get_attachment(aid)
+                    if not found:
+                        self._send_json(404, {"ok": False,
+                                              "error": "图片不存在"})
+                        return
+                    meta, full = found
+                    try:
+                        with open(full, "rb") as f:
+                            data = f.read()
+                    except OSError:
+                        self._send_json(404, {"ok": False,
+                                              "error": "图片文件缺失"})
+                        return
+                    self._send_bytes(200, data, meta.get("mime")
+                                     or "application/octet-stream")
+                    return
             self._send_json(404, {"ok": False, "error": "未找到"})
 
         def _serve_index(self):
@@ -860,12 +1164,15 @@ def _make_handler():
                 return
             if not self._check_token():
                 return
+            rt = self.server.runtime
+            if path == "/api/upload":
+                self._handle_upload(rt)
+                return
             try:
                 data = self._read_json()
             except ValueError as e:
                 self._send_json(400, {"ok": False, "error": str(e)})
                 return
-            rt = self.server.runtime
             if path == "/api/chat":
                 self._handle_chat(rt, data)
                 return
@@ -913,6 +1220,36 @@ def _make_handler():
                 except BusyError as e:
                     self._send_json(409, {"ok": False, "error": str(e)})
                 return
+            if path == "/api/session/switch":
+                try:
+                    detail = rt.switch_session(data.get("session_id"))
+                    self._send_json(200, {"ok": True, "session": detail})
+                except BusyError as e:
+                    self._send_json(409, {"ok": False, "error": str(e)})
+                except SessionError as e:
+                    self._send_json(404, {"ok": False, "error": str(e)})
+                except Exception as e:             # noqa: BLE001
+                    logging.getLogger("web").exception("[web] 切换会话失败")
+                    self._send_json(500, {
+                        "ok": False,
+                        "error": f"切换会话失败：{type(e).__name__}: {e}"})
+                return
+            if path == "/api/session/delete":
+                try:
+                    detail = rt.delete_session(data.get("session_id"))
+                    self._send_json(200, {
+                        "ok": True, "session": detail,
+                        "current_id": detail.get("id")})
+                except BusyError as e:
+                    self._send_json(409, {"ok": False, "error": str(e)})
+                except SessionError as e:
+                    self._send_json(404, {"ok": False, "error": str(e)})
+                except Exception as e:             # noqa: BLE001
+                    logging.getLogger("web").exception("[web] 删除会话失败")
+                    self._send_json(500, {
+                        "ok": False,
+                        "error": f"删除会话失败：{type(e).__name__}: {e}"})
+                return
             if path == "/api/bridge/start":
                 try:
                     st = rt.start_bridge()
@@ -933,9 +1270,25 @@ def _make_handler():
 
         def _handle_chat(self, rt, data):
             text = data.get("text")
-            if not isinstance(text, str) or not text.strip():
+            if text is None:
+                text = ""
+            if not isinstance(text, str):
+                self._send_json(400, {"ok": False, "error": "text 必须是字符串"})
+                return
+            image_id = data.get("image_id") or ""
+            if not isinstance(image_id, str):
+                self._send_json(400, {"ok": False, "error": "image_id 必须是字符串"})
+                return
+            image_id = image_id.strip()
+            if not text.strip() and not image_id:
                 self._send_json(400, {"ok": False, "error": "请输入内容"})
                 return
+            if image_id:
+                try:
+                    rt.validate_image_input(image_id)
+                except ImageError as e:
+                    self._send_json(400, {"ok": False, "error": str(e)})
+                    return
             if text.strip().lower() != "/stop" and rt.chat_busy():
                 self._send_json(409, {"ok": False,
                                       "error": "当前已有一轮对话在进行，请等待完成或先停止。"})
@@ -958,7 +1311,7 @@ def _make_handler():
 
             broken = False
             try:
-                for ev in rt.chat_events(text):
+                for ev in rt.chat_events(text, image_id=image_id):
                     if not emit(ev):
                         if not broken:
                             broken = True
@@ -969,6 +1322,41 @@ def _make_handler():
                 logging.getLogger("web").exception("[web] 对话处理失败")
                 emit({"type": "done", "ok": False,
                       "text": f"⚠️ 处理消息时出错：{type(e).__name__}: {e}"})
+
+        def _handle_upload(self, rt):
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                self._send_json(400, {"ok": False,
+                                      "error": "Content-Length 不合法"})
+                return
+            if n <= 0:
+                self._send_json(400, {"ok": False, "error": "没有收到图片内容"})
+                return
+            if n > WEB_IMAGE_MAX_BYTES:
+                self._send_json(413, {
+                    "ok": False,
+                    "error": f"图片超过上限（{WEB_IMAGE_MAX_BYTES // (1024 * 1024)} MB）"})
+                return
+            data = self.rfile.read(n)
+            if len(data) != n:
+                self._send_json(400, {"ok": False, "error": "图片没有完整上传"})
+                return
+            raw_name = self.headers.get("X-File-Name") or ""
+            try:
+                name = urllib.parse.unquote(raw_name)
+            except Exception:                      # noqa: BLE001
+                name = raw_name
+            try:
+                image = rt.upload_image(data, original_name=name)
+                self._send_json(200, {"ok": True, "image": image})
+            except ImageError as e:
+                self._send_json(400, {"ok": False, "error": str(e)})
+            except Exception as e:                 # noqa: BLE001
+                logging.getLogger("web").exception("[web] 图片上传失败")
+                self._send_json(500, {
+                    "ok": False,
+                    "error": f"上传失败：{type(e).__name__}: {e}"})
 
     return BitWebHandler
 

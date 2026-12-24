@@ -28,7 +28,10 @@
     <!-- 对话页 -->
     <section id="panel-chat" class="panel active" aria-label="对话">
       <div class="chat-toolbar">
-        <span class="muted" id="chat-session-label">会话准备中…</span>
+        <button class="session-picker" id="btn-session-list" type="button" aria-haspopup="dialog" title="查看历史会话">
+          <span id="chat-session-label">会话准备中…</span>
+          <span class="caret" aria-hidden="true">▾</span>
+        </button>
         <button class="btn ghost small" id="btn-new-session" type="button">新会话</button>
       </div>
       <div id="chat-messages" class="messages" aria-live="polite">
@@ -43,14 +46,21 @@
         </div>
       </div>
       <div class="composer-wrap">
+        <div id="chat-image-preview" class="image-preview" hidden>
+          <img id="chat-image-thumb" alt="待发送图片">
+          <span id="chat-image-name" class="image-name"></span>
+          <button class="btn ghost small" id="btn-remove-image" type="button">移除</button>
+        </div>
         <div class="composer">
+          <button class="btn ghost icon-btn" id="btn-attach-image" type="button" title="发送图片" aria-label="发送图片">图片</button>
+          <input type="file" id="chat-image-input" accept="image/png,image/jpeg,image/gif,image/webp,image/bmp,image/*" hidden>
           <textarea id="chat-input" rows="1" placeholder="和比特说点什么…" autocomplete="off"></textarea>
           <div class="composer-actions">
             <button class="btn danger subtle" id="btn-stop" type="button" hidden>停止</button>
             <button class="btn primary" id="btn-send" type="button">发送</button>
           </div>
         </div>
-        <p class="hint">工具调用进度会显示在回复气泡里；对话历史仅保存在当前页面会话中。</p>
+        <p class="hint">对话记录与图片保存在本机（最近 50 个会话）；工具调用进度会显示在回复气泡里。</p>
       </div>
     </section>
 
@@ -58,7 +68,7 @@
     <section id="panel-config" class="panel" aria-label="配置">
       <div class="card intro">
         <h2>配置向导</h2>
-        <p>只展示常用字段，填写后保存即可生效（会重建比特核心并重置当前对话会话）。</p>
+        <p>只展示常用字段，填写后保存即可生效（会重建比特核心，当前会话与历史会保留）。</p>
         <p class="hint">密钥只保存在本机 <code>.env</code>，浏览器只看到“已保存 / 未填写”，不会拿回明文。</p>
       </div>
       <form id="config-form" autocomplete="off" novalidate></form>
@@ -93,6 +103,18 @@
       基于 <a href="https://github.com/Ly-Systems-Lab/Agent-Ops-Nexus" target="_blank" rel="noopener">Agent-Ops-Nexus</a>
     </div>
   </footer>
+
+  <div id="session-drawer" class="drawer" hidden>
+    <div class="drawer-backdrop" data-close-drawer></div>
+    <aside class="drawer-panel" role="dialog" aria-label="历史会话">
+      <div class="drawer-head">
+        <h3>历史会话</h3>
+        <button class="btn ghost small" id="btn-close-sessions" type="button">关闭</button>
+      </div>
+      <p class="hint">保留最近 50 个会话，数据保存在本机。</p>
+      <ul id="session-list" class="session-list"></ul>
+    </aside>
+  </div>
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
   <script src="/app.js" defer></script>

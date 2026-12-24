@@ -207,6 +207,50 @@ def default_allowed_dirs():
     return [os.path.join(base, name) for name in INBOX_DIR_NAMES]
 
 
+# Web 控制台图片上传目录（相对 Agent 根目录）：与平台桥的临时收件目录分开，
+# 由 Web 会话持久化统一管理生命周期；视觉工具需要把它加入允许目录。
+WEB_UPLOADS_SUBDIR = os.path.join("data", "web_uploads")
+
+
+def web_uploads_dir(root=None):
+    return os.path.join(root or os.getcwd(), WEB_UPLOADS_SUBDIR)
+
+
+def build_image_prompt(path, total, ext, caption="", vision_tool_enabled=True):
+    """把“已经落盘的那张图”写成给模型的提示。
+
+    平台桥（企微 / 飞书）与 Web 控制台共用这一份文案：格式里必须保留
+    `IMAGE_PROMPT_MARK`，`harness_edge` 的视觉重试闸门靠它判断本轮是否
+    需要先调用 `look_at_image`。
+    """
+    total = int(total or 0)
+    ext = str(ext or "")
+    if vision_tool_enabled:
+        # 比特 Agent（ollama / openai harness）：主模型可能是纯文本 LLM，
+        # 识图由 `look_at_image` 工具（视觉后端）完成 —— 提示直接点名该工具。
+        hint = (f"[用户在聊天里发来一张图片，已存到本机：{path}"
+                f"（{total / 1024:.0f} KB，{ext[1:].upper() if ext else 'IMG'}）。"
+                f"请先调用 look_at_image 工具（path 参数原样填这个路径）"
+                f"看清图片内容，再回应用户。不要说自己看不到图片，也不要凭文件名"
+                f"或上下文猜图片内容；如果工具返回失败，就如实告诉用户看不了及原因。"
+                f"如果用户只发了图片、没说想让你做什么，可以先用一句话简述看到了"
+                f"什么、再问他想让你做什么；也可以先反问他想看什么。]")
+    else:
+        # ⚠️ 提示语**不能写死某个 harness 的工具名**（2026-11-12 取长补短）：
+        #    Claude Code 里读图是 `Read`，DSH 里是 `read_image`，写错工具名会让模型
+        #    白白试错一轮。这里主句只说"你自己的读图工具"，名字降为**例子**。
+        hint = (f"[用户在聊天里发来一张图片，已存到本机：{path}"
+                f"（{total / 1024:.0f} KB，{ext[1:].upper() if ext else 'IMG'}）。"
+                f"请先用你自己的读图工具打开它看清楚，再回应用户"
+                f"（不同运行环境里名字不同，例如 `Read` 或 `read_image`）。"
+                f"如果你的运行环境或模型不支持图像输入，那个工具会明确报错 —— 那就如实说"
+                f"「我看不到图片内容」、请用户补充文字描述；不要凭文件名或上下文猜图片内容。"
+                f"如果用户除了图片没写别的，就说明你看到了什么、并问他想让你做什么。]")
+    if (caption or "").strip():
+        hint += f"\n\n用户附言：{caption.strip()}"
+    return hint
+
+
 def _is_within(path, root):
     try:
         p = os.path.realpath(path)
@@ -918,7 +962,8 @@ class VisionManager:
 
 def vision_manager_from_env(get, get_int=None, get_bool=None, env=None,
                             root=None, fallback_cloud=None,
-                            post_fn=None, allowed_dirs=None):
+                            post_fn=None, allowed_dirs=None,
+                            extra_allowed_dirs=None):
     """按 `.env` 构建 VisionManager；`CC_VISION=0` 显式关闭时返回 None。
 
     配置项：
@@ -1006,6 +1051,10 @@ def vision_manager_from_env(get, get_int=None, get_bool=None, env=None,
     else:
         allowed = allowed_dirs if allowed_dirs is not None \
             else default_allowed_dirs()
+    for extra in (extra_allowed_dirs or ()):
+        extra = str(extra or "").strip()
+        if extra and extra not in allowed:
+            allowed.append(extra)
     path = (get("CC_VISION_FILE", "") or "").strip()
     if not path:
         base_root = root or os.getcwd()

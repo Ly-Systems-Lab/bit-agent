@@ -75,11 +75,33 @@ class FakeRunner:
         self.started = threading.Event()
         self.compact_calls = []
         self._stop = False
+        self._histories = {}
+        self._summaries = {}
 
     def clone(self):
         r = FakeRunner(block_event=self.block_event)
         r._parent = self
+        r._histories = self._histories
+        r._summaries = self._summaries
         return r
+
+    def session_snapshot(self, sid):
+        return [dict(m) for m in self._histories.get(sid, [])], \
+            self._summaries.get(sid, "")
+
+    def session_restore(self, sid, history=None, summary=""):
+        if history:
+            self._histories[sid] = list(history)
+        else:
+            self._histories.pop(sid, None)
+        if summary:
+            self._summaries[sid] = summary
+        else:
+            self._summaries.pop(sid, None)
+
+    def session_drop(self, sid):
+        self._histories.pop(sid, None)
+        self._summaries.pop(sid, None)
 
     def _record(self, item):
         self.calls.append(item)
@@ -104,6 +126,8 @@ class FakeRunner:
 
     def run(self, prompt, session_id, cwd, on_progress=None, extra_env=None):
         self._record({"prompt": prompt, "session_id": session_id, "cwd": cwd})
+        self._histories.setdefault(session_id, []).append(
+            {"role": "user", "content": prompt})
         self.started.set()
         if on_progress:
             on_progress("调用工具 remember", 1)
@@ -112,17 +136,22 @@ class FakeRunner:
             while not self._stop and not self.block_event.is_set():
                 time.sleep(0.01)
             if self._stop:
-                return {"ok": False, "text": "", "stopped": True,
-                        "is_error": False, "timed_out": False,
-                        "context_usage": None, "usage_footer": ""}
-            return {"ok": True, "text": "解除阻塞", "is_error": False,
-                    "stopped": False, "timed_out": False,
-                    "context_usage": None, "usage_footer": ""}
-        if self.results:
-            return self.results.pop(0)
-        return {"ok": True, "text": "你好呀", "is_error": False,
-                "stopped": False, "timed_out": False,
-                "context_usage": None, "usage_footer": ""}
+                res = {"ok": False, "text": "", "stopped": True,
+                       "is_error": False, "timed_out": False,
+                       "context_usage": None, "usage_footer": ""}
+            else:
+                res = {"ok": True, "text": "解除阻塞", "is_error": False,
+                       "stopped": False, "timed_out": False,
+                       "context_usage": None, "usage_footer": ""}
+        elif self.results:
+            res = self.results.pop(0)
+        else:
+            res = {"ok": True, "text": "你好呀", "is_error": False,
+                   "stopped": False, "timed_out": False,
+                   "context_usage": None, "usage_footer": ""}
+        self._histories.setdefault(session_id, []).append(
+            {"role": "assistant", "content": res.get("text", "")})
+        return res
 
     def compact(self, session_id, instruction=""):
         self._record({"compact": session_id, "instruction": instruction})
@@ -187,7 +216,7 @@ class FakeManagers:
 
 
 class RuntimeFactory:
-    """记录 build 次数，每次返回新的假 EdgeApp；可指定 runner。"""
+    """记录 build 次数，每次返回假 EdgeApp；可指定 runner。"""
 
     def __init__(self, runner=None):
         self.calls = []
@@ -196,6 +225,20 @@ class RuntimeFactory:
     def __call__(self, env, get, gi, gb):
         self.calls.append(dict(env))
         return FakeManagers(self.runner, env)
+
+
+class FreshRuntimeFactory:
+    """每次 build 都返回一个全新 FakeRunner（验证真实跨重启/重建恢复）。"""
+
+    def __init__(self):
+        self.calls = []
+        self.runners = []
+
+    def __call__(self, env, get, gi, gb):
+        self.calls.append(dict(env))
+        runner = FakeRunner()
+        self.runners.append(runner)
+        return FakeManagers(runner, env)
 
 
 # ---------------- 1/2/3 配置层 ----------------
@@ -577,7 +620,8 @@ def test_runtime_config_and_bridge():
               and fac.calls[-1].get("CC_CLOUD_MODEL") == "model-new")
         check("保存后密钥已写入新 env",
               fac.calls[-1].get("CC_CLOUD_API_KEY") == "sk-new-secret")
-        check("保存后重置会话", rt.session_id != sid0)
+        check("保存后保留会话", rt.session_id == sid0
+              and "已保留" in saved.get("message", ""))
         check("保存结果含状态", saved.get("ok") and saved.get("status"))
 
         # 启停桥
@@ -754,6 +798,16 @@ def _http(port, method, path, body=None, headers=None):
         payload = json.dumps(body).encode("utf-8")
         hdrs.setdefault("Content-Type", "application/json")
     conn.request(method, path, body=payload, headers=hdrs)
+    resp = conn.getresponse()
+    raw = resp.read()
+    hs = dict(resp.getheaders())
+    conn.close()
+    return resp.status, raw, hs
+
+
+def _http_raw(port, method, path, payload=b"", headers=None):
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    conn.request(method, path, body=payload, headers=dict(headers or {}))
     resp = conn.getresponse()
     raw = resp.read()
     hs = dict(resp.getheaders())
@@ -944,6 +998,350 @@ def test_http():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def test_web_sessions_persistence():
+    print("\n== Web 会话持久化 / 切换 / 保留 50 个 / 配置保存保留 ==")
+    tmp = tmpdir()
+    try:
+        from web_sessions import WebSessionStore
+        store = WebSessionStore(tmp, max_sessions=3)
+        t0 = time.time()
+        for i in range(4):
+            store.add_messages(
+                "s%d" % i,
+                [{"role": "user", "text": "会话 %d" % i},
+                 {"role": "assistant", "text": "回复 %d" % i}],
+                title_hint="会话 %d" % i,
+                history=[{"role": "user", "content": "历史 %d" % i}],
+                summary="摘要 %d" % i)
+            time.sleep(0.01)
+        names = [s["id"] for s in store.list_sessions()]
+        check("会话库只保留最近 N 个", names == ["s3", "s2", "s1"], str(names))
+        check("会话标题取首条用户消息",
+              store.get_session("s3")["title"] == "会话 3")
+        rec = store.get_session("s3")
+        check("会话同时保存上下文与展示记录",
+              rec["history"] == [{"role": "user", "content": "历史 3"}]
+              and rec["summary"] == "摘要 3"
+              and rec["messages"][1]["text"] == "回复 3")
+
+        # 标题：纯图片消息
+        store.add_messages("img-only",
+                           [{"role": "user", "text": "",
+                             "image": {"id": "abc"}}],
+                           title_hint="图片消息")
+        check("纯图片会话标题为图片消息",
+              store.get_session("img-only")["title"] == "图片消息")
+        check("时间戳为新值", rec["updated_at"] >= t0)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    # —— 运行时 + 重启恢复 + 切换 + 配置保存保留 ——
+    tmp = tmpdir()
+    try:
+        fac = FreshRuntimeFactory()
+        rt = make_runtime(tmp, factory=fac)
+        sid0 = rt.session_id
+        list(rt.chat_events("第一句话"))
+        detail = rt.session_detail()
+        check("首轮对话写入会话库", detail["id"] == sid0
+              and detail["title"] == "第一句话"
+              and len(detail["messages"]) == 2
+              and detail["messages"][0]["role"] == "user"
+              and detail["messages"][1]["text"] == "你好呀",
+              str(detail))
+        check("规范化上下文已保存",
+              fac.runners[0]._histories.get(sid0)
+              and fac.runners[0]._histories[sid0][0]["role"] == "user")
+
+        sid1 = rt.new_session()
+        list(rt.chat_events("第二个会话"))
+        check("新会话不删除旧会话",
+              len(rt.sessions_payload()["sessions"]) == 2
+              and rt.sessions_payload()["current_id"] == sid1)
+        # 旧会话上下文还在，新会话上下文独立
+        check("两个会话上下文相互隔离",
+              fac.runners[0]._histories.get(sid0)
+              and fac.runners[0]._histories.get(sid1)
+              and len(fac.runners[0]._histories[sid0]) == 2
+              and len(fac.runners[0]._histories[sid1]) == 2)
+
+        # 模拟进程重启：同一 root 新建 runtime，当前会话与气泡/上下文恢复
+        fac2 = FreshRuntimeFactory()
+        rt2 = make_runtime(tmp, factory=fac2)
+        check("重启后恢复上次当前会话", rt2.session_id == sid1)
+        d2 = rt2.session_detail()
+        check("重启后气泡记录恢复",
+              d2["title"] == "第二个会话"
+              and [m["text"] for m in d2["messages"]] == ["第二个会话", "你好呀"],
+              str(d2))
+        check("重启后模型上下文装回新 Runner",
+              fac2.runners[0]._histories.get(sid1)
+              and fac2.runners[0]._histories[sid1][0]["content"] == "第二个会话")
+
+        # 切回旧会话：气泡 + 上下文都恢复，继续对话接在同一 session_id 上
+        sw = rt2.switch_session(sid0)
+        check("切换回旧会话返回旧气泡",
+              sw["id"] == sid0 and sw["messages"][0]["text"] == "第一句话")
+        check("切换后旧上下文装回 Runner",
+              fac2.runners[0]._histories.get(sid0)
+              and fac2.runners[0]._histories[sid0][0]["content"] == "第一句话")
+        calls_before = len(fac2.runners[0].calls)
+        list(rt2.chat_events("接着聊"))
+        calls = fac2.runners[0].calls[calls_before:]
+        check("切换后下一轮使用旧 session_id",
+              calls and calls[-1]["session_id"] == sid0, str(calls[-1:]))
+        check("切换后继续对话写入旧会话",
+              rt2.session_detail(sid0)["messages"][-1]["text"] == "你好呀")
+
+        # 保存配置：不换 session_id，新 Runner 也能接上旧上下文
+        sid_before = rt2.session_id
+        saved = rt2.save_config({"CC_CLOUD_MODEL": "model-preserve"})
+        check("保存配置保留当前会话 ID", rt2.session_id == sid_before
+              and "已保留" in saved.get("message", ""))
+        new_runner = fac2.runners[-1]
+        check("保存配置后新 Runner 接上旧上下文",
+              new_runner._histories.get(sid_before)
+              and new_runner._histories[sid_before][0]["content"] == "第一句话")
+        check("保存配置后界面气泡还在",
+              rt2.session_detail()["messages"][0]["text"] == "第一句话")
+
+        # 删除当前会话：自动切到剩余最新会话（或新会话），并删掉上下文
+        cur_before = rt2.session_id
+        nxt = rt2.delete_session(cur_before)
+        check("删除当前会话后切到其他会话",
+              nxt["id"] != cur_before
+              and rt2.session_id == nxt["id"]
+              and not rt2._sessions.has_session(cur_before))
+        check("删除会话后重装新当前上下文",
+              nxt["id"] == sid1 and rt2.session_detail()["title"] == "第二个会话")
+
+        # /new 命令：旧会话保留为历史，新会话为空
+        old_sid = rt2.session_id
+        evs = list(rt2.chat_events("/new"))
+        done = evs[-1]
+        check("/new 命令发出切换事件",
+              done.get("session_switched") is True
+              and done.get("session_id") == rt2.session_id
+              and rt2.session_id != old_sid)
+        check("/new 后旧会话仍在会话列表",
+              any(s["id"] == old_sid for s in rt2.sessions_payload()["sessions"]))
+        check("/new 后新会话为空",
+              rt2.session_detail()["messages"] == [])
+
+        # 忙碌时切换 / 删除被拒
+        tmp2 = tmpdir()
+        try:
+            block = threading.Event()
+            rt3 = make_runtime(tmp2, factory=RuntimeFactory(
+                FakeRunner(block_event=block)))
+            th = threading.Thread(target=lambda: list(rt3.chat_events("长任务")),
+                                  daemon=True)
+            th.start()
+            for _ in range(150):
+                if rt3.chat_busy():
+                    break
+                time.sleep(0.01)
+            try:
+                rt3.switch_session(rt3.session_id)
+                check("忙碌时切换会话被拒", False)
+            except web.BusyError:
+                check("忙碌时切换会话被拒", True)
+            try:
+                rt3.delete_session(rt3.session_id)
+                check("忙碌时删除会话被拒", False)
+            except web.BusyError:
+                check("忙碌时删除会话被拒", True)
+            rt3.stop_chat()
+            th.join(timeout=3)
+        finally:
+            shutil.rmtree(tmp2, ignore_errors=True)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_web_images():
+    print("\n== Web 图片上传 / 视觉链路 / 历史回放 ==")
+    tmp = tmpdir()
+    server = None
+    try:
+        fac = FreshRuntimeFactory()
+        rt = make_runtime(tmp, factory=fac)
+        png_path = os.path.join(ROOT, "app", "web_ui", "assets", "tx.png")
+        png = open(png_path, "rb").read()
+        server, token = web.create_server(rt, host="127.0.0.1", port=0)
+        port = server.server_address[1]
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        auth = {"X-Bit-Token": token}
+
+        # 上传：鉴权 / 非法内容 / 正常图片
+        code, raw, _ = _http_raw(port, "POST", "/api/upload", payload=png,
+                                 headers={"Content-Type": "image/png"})
+        check("上传无令牌被拒", code == 401)
+        code, raw, _ = _http_raw(port, "POST", "/api/upload",
+                                 payload=b"not-an-image",
+                                 headers=dict(auth, **{
+                                     "Content-Type": "image/png"}))
+        check("非图片内容被拒", code == 400, str(raw[:120]))
+        headers = dict(auth, **{
+            "Content-Type": "image/png",
+            "X-File-Name": "my%20photo.png"})
+        code, raw, _ = _http_raw(port, "POST", "/api/upload", payload=png,
+                                 headers=headers)
+        data = json.loads(raw.decode("utf-8"))
+        img = data.get("image") or {}
+        check("正常上传返回图片元数据", code == 200 and data.get("ok")
+              and img.get("id") and img.get("mime") == "image/png"
+              and img.get("name") == "my photo.png"
+              and img.get("size") == len(png), str(data))
+        aid = img.get("id")
+        code, raw, hs = _http_raw(port, "GET", "/api/attachment/" + str(aid),
+                                  headers=auth)
+        check("附件可按令牌读回原图", code == 200 and raw == png
+              and hs.get("Content-Type", "").startswith("image/png"))
+        code, raw, _ = _http_raw(port, "GET", "/api/attachment/" + str(aid))
+        check("附件无令牌被拒", code == 401)
+
+        # 带图对话：模型提示里出现本机路径 + 图片标记，历史保留元数据
+        code, raw, hs = _http(port, "POST", "/api/chat", headers=auth,
+                              body={"text": "请看看这张图", "image_id": aid})
+        lines = [json.loads(x) for x in raw.decode("utf-8").splitlines()
+                 if x.strip()]
+        check("带图对话返回流式结果", code == 200
+              and "application/x-ndjson" in hs.get("Content-Type", "")
+              and lines[0]["type"] == "start"
+              and lines[-1]["type"] == "done", str(lines))
+        call = fac.runners[0].calls[-1]
+        check("模型提示含图片标记与本机路径",
+              "[用户在聊天里发来一张图片，已存到本机：" in call["prompt"]
+              and call["prompt"].find(os.path.join("data", "web_uploads")) >= 0
+              and "请看看这张图" in call["prompt"], str(call.get("prompt"))[:200])
+        detail = rt.session_detail()
+        u = detail["messages"][0]
+        check("历史记录保存用户原话与图片元数据",
+              u.get("text") == "请看看这张图"
+              and (u.get("image") or {}).get("id") == aid
+              and detail["title"] == "请看看这张图", str(u))
+        check("带图会话上下文进入模型历史",
+              fac.runners[0]._histories.get(rt.session_id)
+              and "[用户在聊天里发来一张图片" in
+              fac.runners[0]._histories[rt.session_id][0]["content"])
+
+        # 纯图片消息：允许空文字；新会话标题为「图片消息」
+        rt.new_session()
+        headers2 = dict(auth, **{"Content-Type": "image/png",
+                                 "X-File-Name": "only.png"})
+        code, raw, _ = _http_raw(port, "POST", "/api/upload", payload=png,
+                                 headers=headers2)
+        aid2 = json.loads(raw.decode("utf-8"))["image"]["id"]
+        code, raw, _ = _http(port, "POST", "/api/chat", headers=auth,
+                             body={"text": "", "image_id": aid2})
+        lines = [json.loads(x) for x in raw.decode("utf-8").splitlines()
+                 if x.strip()]
+        check("纯图片消息可发送", code == 200 and lines[-1]["type"] == "done")
+        d_img = rt.session_detail()
+        check("纯图片会话标题为图片消息",
+              d_img["title"] == "图片消息"
+              and d_img["messages"][0].get("text") == ""
+              and (d_img["messages"][0].get("image") or {}).get("id") == aid2,
+              str(d_img))
+
+        # 图片归属当前会话：切换会话后旧图片不能再发给新会话
+        rt.new_session()
+        code, raw, _ = _http(port, "POST", "/api/chat", headers=auth,
+                             body={"text": "旧图", "image_id": aid2})
+        data = json.loads(raw.decode("utf-8"))
+        check("其他会话的图片被拒发", code == 400
+              and "其他会话" in data.get("error", ""), str(data))
+
+        # 无视觉能力时拒绝上传
+        vs = rt._edge.vision_service
+        rt._edge.vision_service = None
+        try:
+            try:
+                rt.upload_image(png, "x.png")
+                check("视觉关闭时拒绝上传", False)
+            except web.ImageError as e:
+                check("视觉关闭时拒绝上传", "未启用" in str(e))
+        finally:
+            rt._edge.vision_service = vs
+    finally:
+        if server is not None:
+            server.shutdown()
+            server.server_close()
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_session_http_api_and_cleanup():
+    print("\n== 会话 HTTP 接口 / 删除清理附件 ==")
+    tmp = tmpdir()
+    server = None
+    try:
+        rt = make_runtime(tmp, factory=FreshRuntimeFactory())
+        server, token = web.create_server(rt, host="127.0.0.1", port=0)
+        port = server.server_address[1]
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        auth = {"X-Bit-Token": token}
+
+        code, raw, _ = _http(port, "POST", "/api/chat", headers=auth,
+                             body={"text": "会话甲"})
+        sid_a = rt.session_id
+        code, raw, _ = _http(port, "GET", "/api/sessions", headers=auth)
+        data = json.loads(raw.decode("utf-8"))
+        check("GET /api/sessions 返回当前会话和列表", code == 200
+              and data["current_id"] == sid_a
+              and len(data["sessions"]) == 1
+              and data["sessions"][0]["title"] == "会话甲", str(data))
+        code, raw, _ = _http(port, "POST", "/api/session/new", headers=auth,
+                             body={})
+        sid_b = json.loads(raw.decode("utf-8"))["session_id"]
+        _http(port, "POST", "/api/chat", headers=auth, body={"text": "会话乙"})
+        code, raw, _ = _http(port, "GET", "/api/session/detail?session_id=" +
+                             sid_a, headers=auth)
+        d = json.loads(raw.decode("utf-8"))["session"]
+        check("GET /api/session/detail 按 id 返回历史", code == 200
+              and d["id"] == sid_a and d["title"] == "会话甲"
+              and d["messages"][0]["text"] == "会话甲")
+        code, raw, _ = _http(port, "POST", "/api/session/switch", headers=auth,
+                             body={"session_id": sid_a})
+        d = json.loads(raw.decode("utf-8"))["session"]
+        check("POST /api/session/switch 切换成功", code == 200
+              and rt.session_id == sid_a and d["title"] == "会话甲")
+        code, raw, _ = _http(port, "POST", "/api/session/switch", headers=auth,
+                             body={"session_id": "web-does-not-exist"})
+        check("切换到不存在会话返回 404", code == 404)
+        code, raw, _ = _http(port, "POST", "/api/session/delete", headers=auth,
+                             body={"session_id": sid_a})
+        data = json.loads(raw.decode("utf-8"))
+        check("POST /api/session/delete 删除并切到剩余会话", code == 200
+              and data.get("ok") and rt.session_id == sid_b
+              and data["session"]["id"] == sid_b)
+        check("删除后会话列表只剩另一个",
+              [s["id"] for s in rt.sessions_payload()["sessions"]] == [sid_b])
+
+        # 删除带图片的会话：附件从磁盘与数据库一起清掉
+        png = open(os.path.join(ROOT, "app", "web_ui", "assets", "tx.png"),
+                   "rb").read()
+        code, raw, _ = _http_raw(port, "POST", "/api/upload", payload=png,
+                                 headers=dict(auth, **{
+                                     "Content-Type": "image/png"}))
+        aid = json.loads(raw.decode("utf-8"))["image"]["id"]
+        _http(port, "POST", "/api/chat", headers=auth,
+              body={"text": "带图", "image_id": aid})
+        meta, path = rt.get_attachment(aid)
+        check("上传文件落在 data/web_uploads",
+              os.path.isfile(path) and "web_uploads" in path)
+        code, raw, _ = _http(port, "POST", "/api/session/delete", headers=auth,
+                             body={"session_id": sid_b})
+        check("删除会话后附件一并清理",
+              code == 200 and rt.get_attachment(aid) is None
+              and not os.path.isfile(path))
+    finally:
+        if server is not None:
+            server.shutdown()
+            server.server_close()
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def test_real_edge_integration():
     print("\n== 与真实 EdgeApp 装配集成（不联网） ==")
     tmp = tmpdir()
@@ -982,6 +1380,21 @@ def test_real_edge_integration():
               and vfile["profiles"]["cloud"]["api_key_env"] == "CC_VISION_API_KEY")
         check("保存后状态视觉后端已切 cloud",
               res["status"]["vision"]["provider"] == "cloud")
+        check("视觉允许目录包含 Web 上传目录",
+              any("web_uploads" in os.path.basename(d.rstrip("/\\"))
+                  for d in (rt._edge.vision_service.allowed_dirs or [])))
+
+        # 真实 EdgeAgentRunner：持久化上下文能装回新进程的共享历史表
+        sid = rt.session_id
+        hist = [{"role": "user", "content": "持久化问题"},
+                {"role": "assistant", "content": "持久化回答"}]
+        rt._sessions.add_messages(sid, [{"role": "user", "text": "持久化"}],
+                                  history=hist, summary="持久化摘要")
+        rt2 = web.WebRuntime(root=tmp, env_path=env_path, environ={})
+        got, summ = rt2._edge.runner.session_snapshot(sid)
+        check("真实 Runner 重启后恢复历史/摘要",
+              got == hist and summ == "持久化摘要", f"{got!r} {summ!r}")
+        rt2.shutdown()
         rt.shutdown()
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -1027,6 +1440,9 @@ def main():
     test_runtime_config_and_bridge()
     test_bridge_host()
     test_http()
+    test_web_sessions_persistence()
+    test_web_images()
+    test_session_http_api_and_cleanup()
     test_empty_env_defaults_cloud()
     test_real_edge_integration()
     print()

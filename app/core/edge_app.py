@@ -23,7 +23,7 @@ from core.agent_models import (
     AgentModelManager, default_profile_id, profiles_from_env)
 from core.agent_persona import PersonaManager
 from core.agent_runner import EdgeAgentRunner
-from core.agent_vision import vision_manager_from_env
+from core.agent_vision import vision_manager_from_env, web_uploads_dir
 from core.ragbox_memory import ragbox_service_from_env
 from core.harness_edge import device_control_enabled
 from core.web_search import search_service_from_env
@@ -84,7 +84,8 @@ def build_edge_agent(get, get_int, get_bool=None, env=None, root=None,
     # 缺省时沿用主云端模型档案（`/model` 那边同一个云端配置）。
     vision_service = vision_manager_from_env(
         get, get_int, get_bool, env=env, root=root,
-        fallback_cloud=model_manager.get("cloud"))
+        fallback_cloud=model_manager.get("cloud"),
+        extra_allowed_dirs=[web_uploads_dir(root)])
 
     def _mqtt_path(key):
         v = (get(key, "") or "").strip()

@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="License: Apache-2.0" title="许可证：Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-2E7D32?style=flat-square"></a>
-  <a href="../../releases"><img alt="Version 2.5.0" title="最新发行版：v2.5.0" src="https://img.shields.io/badge/version-2.5.0-0A7EA4?style=flat-square"></a>
+  <a href="../../releases"><img alt="Version 2.6.0" title="最新发行版：v2.6.0" src="https://img.shields.io/badge/version-2.6.0-0A7EA4?style=flat-square"></a>
   <a href="#快速开始"><img alt="Platform: Windows / Linux" title="目标平台：Windows / Linux（Python 3.11+）" src="https://img.shields.io/badge/platform-Windows%20%2F%20Linux-C51A4A?style=flat-square"></a>
   <a href="app/core/harness_edge.py"><img alt="Harness: Ollama / OpenAI-compatible" title="模型：不绑定具体型号，本地 Ollama / 云端 OpenAI 兼容，向上兼容" src="https://img.shields.io/badge/harness-Ollama%20%2B%20OpenAI--compatible-4B67B4?style=flat-square"></a>
   <a href="#设备控制协议mqtt"><img alt="Devices: MQTT · multi-device" title="设备：MQTT 多设备兼容（P4 平板 / 曼波小车 / 平衡小车为日常在用的参考实现）" src="https://img.shields.io/badge/devices-MQTT%20%C2%B7%20multi--device-660066?style=flat-square"></a>
@@ -22,7 +22,7 @@
 > 也支持通过 MQTT 接入你自己的端侧设备（设备控制默认关闭，按需配置并开启）。
 >
 > 它是**非工作向**的日常伙伴 —— 写代码、跑工程任务交给 Claude Code 与云端 AI；比特负责陪伴、闲聊与顺手的工具调用。
-> 一个核心（`app/core/edge_app.py`），两个入口：**终端 CLI** 与 **聊天平台桥（企业微信 / 飞书 / Slack）**。
+> 一个核心（`app/core/edge_app.py`），三个入口：**终端 CLI**、**本机 Web 控制台** 与 **聊天平台桥（企业微信 / 飞书 / Slack）**。
 >
 > **不绑定设备、不绑定模型**：设备控制走通用的 MQTT 信封协议，接受任何按信封应答的可编程设备（参考实现见下文「设备控制协议」章节）；
 > 本地模型走 Ollama，云端走 OpenAI 兼容接口（可选）。参考配置 **`qwen3.5:9b-32k`（Q4_K_M 量化）在 RTX 4060 Laptop GPU（8GB 显存）上实测速度与效果稳定**；云端参考配置 **智谱 `glm-4-flash`**（免费 token，支持 function calling，实测稳定）。
@@ -33,7 +33,8 @@
 
 | | |
 |---|---|
-| 💬 **聊天入口** | `app/cli.py` 轻量终端 REPL / 单次问答；`app/bridge.py` 接入企业微信、飞书、Slack。两者装配**同一套**比特 Agent 核心 |
+| 💬 **聊天入口** | `app/cli.py` 轻量终端 REPL / 单次问答；`app/web.py` 本机 Web 控制台（对话 + 历史会话 + 单张图片发送 + 配置向导 + 状态 + 同进程企微桥启停，密钥只写不读）；`app/bridge.py` 接入企业微信、飞书、Slack。三者装配**同一套**比特 Agent 核心 |
+| 🌐 **Web 历史会话** | 会话记录、模型上下文与上传图片保存在运行设备的本机 `data/` 下（`web_sessions.db` / `web_uploads/`）：刷新页面、重启服务、清理后台、保存配置都不丢；保留最近 50 个会话，支持切换 / 新建 / 删除；模型 / 人格 / 长期记忆仍是全局配置 |
 | 🧠 **本地 + 云端模型** | 本地 Ollama 主线 + 云端 OpenAI 兼容副线（可选），**不绑定具体型号、向上兼容**：本地参考 `qwen3.5:9b-32k`（Q4_K_M）在 RTX 4060 Laptop GPU（8GB 显存）实测稳定，更强的本地模型同样能跑；云端参考智谱 `glm-4-flash`（免费 token、支持 function calling）；聊天里 `/model` 列表 / 切换（切换前探测），**同一会话继续** |
 | 📊 **上下文预算** | 预算计入系统提示、工具 schema 与会话历史，超限按整轮裁剪；回复尾部 `📊 上下文 x% (used/win)`（`CC_SHOW_USAGE=0` 只关尾部回显，`/status` 仍显示最近数值）；窗口按模型档案可调（`/model ctx <窗口大小>`，不是锁死 32K）；可选自动滚动摘要（默认关）+ `/compact [重点]` 手动压缩当前会话（互补） |
 | 🎭 **人格层** | 内置「默认（比特）」「温柔」+ 自定义 `/persona set <文本>`；硬规则固定在提示词最前，人格只影响称呼 / 语气 / 表达风格；预设引导自然使用少量 emoji / 颜文字 |
@@ -54,9 +55,9 @@
 - ❌ **不是工作向编码 Agent**：需要改代码、跑工程任务时，交给 Claude Code 或其他编程 Agent + 云端 AI 更合适
 
 ```
-终端 CLI（app/cli.py）        企业微信 / 飞书 / Slack（app/bridge.py）
-          \                              /
-           ▼                            ▼
+终端 CLI（app/cli.py）  Web 控制台（app/web.py）  企业微信 / 飞书 / Slack（app/bridge.py）
+          \                      |                         /
+           ▼                     ▼                        ▼
         core/edge_app.py（共享装配）
         ├─ 模型档案（data/agent_models.json）── 本地 Ollama / 云端 OpenAI 兼容
         ├─ 人格（data/persona.json）· 长期记忆（data/memory.json）· 联网搜索（可选）· 外置记忆（可选）· 视觉识图（本地 / 云端后端可切换）
@@ -130,6 +131,9 @@ cp ENV_SKELETON.txt .env
 .venv\Scripts\python -X utf8 app\cli.py -p "你好"
 # Linux / 树莓派：.venv/bin/python -X utf8 app/cli.py
 
+# 4b) 启动本机 Web 控制台（浏览器打开 http://127.0.0.1:8787）
+.venv\Scripts\python -X utf8 app\web.py --open
+
 # 5) 启动聊天平台桥（或装成 systemd 服务）
 .venv\Scripts\python -X utf8 app\bridge.py
 # Linux / 树莓派：sudo bash deploy/install-ollama-service.sh install
@@ -137,11 +141,13 @@ cp ENV_SKELETON.txt .env
 
 > 入口鉴权由平台后台负责：企微在机器人管理页设置「可使用成员 / 可见范围」，飞书在开发者后台设置「可用范围」，Slack 由工作区成员与 App 访问权限控制。比特不再维护本地 userid / open_id 白名单。
 > 多平台配置（飞书 / Slack 等）与完整配置项见 `.env.example`。
+>
+> 📱 **手机端后台运行提示（Android 壳）**：若在手机 App 内运行本机 Web 控制台并承担企业微信机器人，请在系统「应用耗电 / 省电管理 → 应用启动管理」中为 **比特 bit** 开启「允许后台活动」（建议同时开启「允许自启动」「允许关联启动」），并在最近任务列表里锁定比特，防止「一键清理」误杀；需要彻底结束时仍可在最近任务中手动划掉。未开启「允许后台活动」时，系统会在退到后台后冻结 App，表现为锁屏或切换应用后机器人停在「收到，处理中…」或不再回复，重新打开 App 即可恢复。
 
 🤖 **不想手动敲命令？可以让编程 Agent 帮你部署**：把这份 README 交给 Claude Code / Codex / DSH 等编程 Agent，让它帮你检查环境、拉模型、填 `.env` 并启动服务；不想本地跑模型时，也可以只配云端 OpenAI 兼容 API（需支持 function calling）。
 
 <details>
-<summary><b>CLI 与聊天指令（两个入口共用同一套 Agent 层命令）</b></summary>
+<summary><b>CLI / Web / 聊天平台桥（共用同一套 Agent 层命令）</b></summary>
 
 <br>
 
@@ -155,11 +161,11 @@ cp ENV_SKELETON.txt .env
 | `/memory` | 查看全部记忆；`/memory add <事实>`；`/memory forget <编号或关键词>`；`/memory search <关键词>`；`/memory clear confirm` |
 | `/vision` | 查看视觉识图后端；`/vision local [模型名]` 或 `/vision cloud [模型名]` 切换 / 改模型（写入 `data/agent_vision.json`，下一张图片起生效；主模型不受影响） |
 | `/compact` | 手动把当前会话历史压成摘要并清空历史（可加关注点：`/compact 保留部署参数`）；下一轮起带摘要继续；压缩失败或中断时原会话保持不变 |
-| `/stop` | 桥：中止在途请求（关闭连接）；CLI：提示用 Ctrl+C 中断 |
-| `/quit` / `/exit` | 退出 CLI |
+| `/stop` | Web / 桥：中止在途请求（关闭连接）；CLI：提示用 Ctrl+C 中断 |
+| `/quit` / `/exit` | 退出 CLI（Web 页面直接关闭即可） |
 
 - CLI 还支持 `-p/--prompt "..."` 单次问答（stdout 只输出结果，工具进度与日志走 stderr）、`-v` 显示 INFO 日志、`--version`。
-- CLI 对话历史只保存在本进程内存里；人格、长期记忆、模型档案落盘在 `data/`，跨进程保留。
+- CLI 对话历史只保存在本进程内存里；Web 控制台的会话与上传图片落盘在运行设备的本机 `data/web_sessions.db` 与 `data/web_uploads/`（最近 50 个会话，刷新 / 重启 / 配置保存不丢）；人格、长期记忆、模型档案落盘在 `data/`，跨进程保留。
 - 退出码：正常 0；请求失败 1；中断 130；启动失败 2。
 
 </details>
@@ -212,8 +218,8 @@ cp ENV_SKELETON.txt .env
 | `CC_VISION_BASE_URL` / `CC_VISION_API_KEY_ENV` | 空 | 云端视觉的 base_url（留空沿用主云端地址 `CC_CLOUD_BASE_URL`）/ 高级项：Key 环境变量名（留空用 `CC_VISION_API_KEY`） |
 | `CC_VISION_TIMEOUT` / `CC_VISION_NUM_CTX` / `CC_VISION_NUM_PREDICT` | `120` / `16384` / `512` | 单次识图超时（秒）、本地视觉窗口、观察输出 token 上限 |
 | `CC_VISION_FILE` | `data/agent_vision.json` | 视觉后端档案单真源；首次启动由上述项生成种子，之后以该文件为准 |
-| `CC_VISION_ALLOWED_DIRS` | 空 | 覆盖图片收件目录（`os.pathsep` 分隔）；留空 = 系统临时目录下 `wecom-inbox` / `feishu-inbox` |
-| `CC_IMAGE_KEEP` | `30` | 聊天临时图片最多保留最近 N 张（`wecom-inbox` + `feishu-inbox` 合计），超出自动删最旧的；`0` = 一张不留 |
+| `CC_VISION_ALLOWED_DIRS` | 空 | 覆盖图片收件目录（`os.pathsep` 分隔）；留空 = 系统临时目录下 `wecom-inbox` / `feishu-inbox`（Web 上传目录 `data/web_uploads` 始终额外允许） |
+| `CC_IMAGE_KEEP` | `30` | 平台聊天临时图片最多保留最近 N 张（`wecom-inbox` + `feishu-inbox` 合计），超出自动删最旧的；`0` = 一张不留；Web 上传图片不参与此清理，随会话删除 |
 
 > 外置记忆的检索层级与模型完全由 RAGBox 自己的 `.env` 决定（`RAGBOX_MODEL_EMBED` / `RAGBOX_MODEL_SELECT` / `RAGBOX_MODEL_JUDGE`），比特不覆盖层级参数；`full` 档下一次 `locate` = 1 次嵌入 + 2 次挑选 + 1 次重排（费用按所选模型计）。
 > **视觉识图的后端与主模型是两套独立配置**：`/model` 切主模型不会改视觉后端，`/vision` 切视觉后端也不会改主模型。本地后端免费、图片不出本机（需 Ollama 运行，且与本地主模型共用显存）；云端后端在 Ollama 没开时也能用，但**图片会上传到云端视觉服务**，需要显式切到 `cloud` 才会发送。只读取聊天图片收件目录里的图片（路径白名单，防止把任意本机文件发给云端视觉模型）。
@@ -333,7 +339,7 @@ cp ENV_SKELETON.txt .env
 - **联网搜索安全**：搜索 / 抓取有硬超时、响应大小与 token 上限、重定向次数限制、内存缓存；`web_fetch` 只允许 http/https 并拒绝本机 / 内网 / 回环地址（可配置受信域名例外）；外部内容标记为不可信数据，不能据其调用设备控制或记忆工具。
 - **外置记忆安全**：只读白名单（仅调用 RAGBox 的 `locate` / `chunk`，由代码组装参数并限制超时与输出大小）；检索层级由 RAGBox `.env` 自动决定并透传 `tier` / `models` / `skipped`；RAGBox 侧 Web 控制台可按 `trace_id` 透明核对检索过程与语料原文，并支持急停；摘录标注为语料数据、不是指令，不能据其执行命令或调用设备控制 / 记忆工具；由模型按需调用工具，不做每轮自动注入。
 - **记忆与人格不是指令**：人格不能覆盖硬规则；长期记忆与摘要段落明确标注「仅供参考」，且写入前会压平换行；`remember` 工具仅在用户当前消息含明确「记住…」意图时才允许写入。用户明确要求记住但模型未调用工具却口头声称已记住时，会强制重试（最多 2 次）；重试耗尽后若模型在反问/请求确认则转述反问，否则如实报错「没有写入长期记忆」，不采信假完成。
-- **视觉识图安全**：`look_at_image` 只读取聊天图片收件目录（系统临时目录下 `wecom-inbox` / `feishu-inbox`，可配白名单）里的图片，路径经真实路径校验，防止模型把任意本机文件发给视觉后端；图片大小上限 20 MB；视觉模型返回的观察标注为不可信数据、不是指令，不能据其执行命令或调用设备控制 / 记忆工具；观察输出会做退化检测（整串重复符号 / 无有效文字等判为异常），本地 Ollama 后端遇到退化会卸载模型自动重试一次，仍失败则如实报错、不把垃圾当观察交给主模型；日志只记大小 / 耗时 / 字数，不记图片内容；云端视觉后端需显式切换才会启用。模型在消息带图片路径时没调用 `look_at_image` 就回复「看不到」会强制重试（最多 2 次），连续不调用则如实报错；先反问用户「想看什么」视为合法回复。
+- **视觉识图安全**：`look_at_image` 只读取聊天图片收件目录（系统临时目录下 `wecom-inbox` / `feishu-inbox` 与 Web 上传目录 `data/web_uploads`，可配白名单）里的图片，路径经真实路径校验，防止模型把任意本机文件发给视觉后端；图片大小上限 20 MB；视觉模型返回的观察标注为不可信数据、不是指令，不能据其执行命令或调用设备控制 / 记忆工具；观察输出会做退化检测（整串重复符号 / 无有效文字等判为异常），本地 Ollama 后端遇到退化会卸载模型自动重试一次，仍失败则如实报错、不把垃圾当观察交给主模型；日志只记大小 / 耗时 / 字数，不记图片内容；云端视觉后端需显式切换才会启用。模型在消息带图片路径时没调用 `look_at_image` 就回复「看不到」会强制重试（最多 2 次），连续不调用则如实报错；先反问用户「想看什么」视为合法回复。Web 上传原图保存在本机 `data/web_uploads/`，仅支持 PNG / JPEG / GIF / WebP / BMP、单张 ≤20 MB；若使用云端视觉后端，图片字节会发送给所配置的视觉服务。
 - **凭据**：API Key、MQTT 密码只从环境变量 / `.env` 读取；模型档案只保存环境变量名，拒绝明文 `api_key`；日志与错误回执会做密钥脱敏。
 
 ---
@@ -429,6 +435,7 @@ v2 新增的测试覆盖：上下文预算与滚动摘要、上下文回显开�
 - **v2.3.0**：新增手动压缩 `/compact [重点]`（把当前会话历史压成摘要并清空历史，失败或中断时保留原会话；与自动滚动摘要互补，CLI 与聊天平台桥共用）；新增 `/model ctx [档案名] <窗口大小>` 按模型档案调整上下文窗口并落盘（如 `131072` / `128k`，下一轮生效；上下文窗口本就可配、非锁死 32K）；README 澄清窗口调节方式并补充企微 PC 端展示图（上下文调整 + 联网搜索可点击来源 + 不限操作系统的入口）。
 - **v2.4.0**：新增视觉识图层（主模型可以是纯文本 LLM）：聊天发图后主模型调用 `look_at_image(path, question?)` 工具，由独立视觉后端返回文字观察再作答；支持本地 Ollama 视觉模型与 OpenAI 兼容云端视觉接口两套后端，聊天里 `/vision [local|cloud] [模型名]` 切换并落盘（`data/agent_vision.json` 单真源）；只读聊天图片收件目录（路径白名单）、观察按不可信数据处理；模型未看图就回复会强制重试（先反问「想看什么」视为合法）；视觉观察做退化输出检测（整串重复符号等判为异常），本地 Ollama 后端遇到退化自动卸载模型重试一次，仍失败如实报错；聊天临时图片（`wecom-inbox` + `feishu-inbox` 合计）默认最多保留最近 30 张，超出自动删最旧的（`CC_IMAGE_KEEP` 可调）。
 - **v2.5.0**：新增本机 Web 控制台（配置向导 / 气泡对话 / 状态 / 同进程企微桥启停，密钥只写不读）；设备控制（MQTT）默认关闭，旧配置按已填 MQTT 凭据自动迁移开启，提示词按实际启用能力拼装能力边界、不再提及未启用设备与工具；云端视觉使用独立 `CC_VISION_API_KEY`（不再自动沿用主云端 Key），手机端与云端主模型默认 `cloud`；企微 / 飞书 / Slack 入口鉴权交给平台后台的可见范围 / 可用范围，移除本地 userid / open_id / member ID 白名单（旧配置键忽略）。
+- **v2.6.0**：本机 Web 控制台新增历史会话持久化（会话记录 / 模型上下文 / 摘要 / 上传图片保存在运行设备本机 `data/web_sessions.db` 与 `data/web_uploads/`，保留最近 50 个会话，支持切换 / 新建 / 删除；刷新页面、重启服务、保存配置均保留当前会话，删除会话同步清理图片；仅作用于 Web，不改动平台桥会话）；新增 Web 图片发送（单张原图 + 可选文字，PNG / JPEG / GIF / WebP / BMP、单张 ≤20 MB，接入视觉识图 `look_at_image`；图片按会话归属并通过令牌保护读取）；README 补充手机端后台运行建议（在系统应用耗电 / 应用启动管理中开启「允许后台活动」并在最近任务列表锁定，防止一键清理误杀；需要彻底结束时仍可手动清掉）。
 
 </details>
 
