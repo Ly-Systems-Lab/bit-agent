@@ -103,16 +103,91 @@
       p.classList.toggle("active", p.id === "panel-" + name);
     });
     if (name === "status") loadStatus();
-    if (name === "chat") {
-      var input = $("#chat-input");
-      if (input) input.focus();
-    }
+    // 不自动 focus 输入框：手机 WebView 里 focus 会立刻弹出输入法，影响体验。
   }
 
   // ---------------- 对话 ----------------
 
   var welcomeTemplate = null;
   var attachmentCache = {};
+  var mdRenderer = null;
+  var mdRendererInit = false;
+  var katexLoading = null;
+
+  function getMdRenderer() {
+    if (mdRendererInit) return mdRenderer;
+    mdRendererInit = true;
+    try {
+      if (window.BitMarkdown && window.markdownit) {
+        mdRenderer = window.BitMarkdown.create({
+          markdownit: window.markdownit,
+          getKatex: function () { return window.katex || null; },
+          onMath: function () { ensureKatex().catch(function () {}); }
+        });
+      }
+    } catch (e) {
+      mdRenderer = null;
+    }
+    return mdRenderer;
+  }
+
+  function ensureKatex() {
+    if (window.katex && typeof window.katex.renderToString === "function") {
+      return Promise.resolve();
+    }
+    if (katexLoading) return katexLoading;
+    katexLoading = new Promise(function (resolve, reject) {
+      var css = document.createElement("link");
+      css.rel = "stylesheet";
+      css.href = "/vendor/katex/katex.min.css";
+      document.head.appendChild(css);
+      var script = document.createElement("script");
+      script.src = "/vendor/katex/katex.min.js";
+      script.async = true;
+      script.onload = function () {
+        if (!window.katex || typeof window.katex.renderToString !== "function") {
+          katexLoading = null;
+          reject(new Error("KaTeX 加载失败"));
+          return;
+        }
+        resolve();
+        rerenderMathMessages();
+      };
+      script.onerror = function () {
+        katexLoading = null;
+        reject(new Error("KaTeX 加载失败"));
+      };
+      document.head.appendChild(script);
+    });
+    return katexLoading;
+  }
+
+  function rerenderMathMessages() {
+    $all(".msg .text.md").forEach(function (node) {
+      if (typeof node._rawText === "string") renderMarkdownInto(node, node._rawText);
+    });
+  }
+
+  function renderMarkdownInto(node, text) {
+    var raw = text == null ? "" : String(text);
+    var renderer = getMdRenderer();
+    if (!renderer) {
+      node.classList.remove("md");
+      node._rawText = undefined;
+      node.textContent = raw;
+      return;
+    }
+    node._rawText = raw;
+    try {
+      var res = renderer.render(raw);
+      node.innerHTML = res.html;
+      node.classList.add("md");
+      if (res.mathPending) ensureKatex().catch(function () {});
+    } catch (e) {
+      node.classList.remove("md");
+      node.textContent = raw;
+    }
+  }
 
   function messagesEl() { return $("#chat-messages"); }
 
@@ -151,18 +226,28 @@
       }
       body.appendChild(img);
     }
-    var textNode = el("span", { class: "text" });
-    if (text) textNode.textContent = text;
+    var textNode = el("div", { class: "text" });
     body.appendChild(textNode);
     msg.appendChild(progress);
     msg.appendChild(body);
     messagesEl().appendChild(msg);
+    var bubble = { root: msg, progress: progress, body: body, text: textNode };
+    if (text) setBubbleText(bubble, text, { markdown: !!opts.markdown });
     scrollToBottom();
-    return { root: msg, progress: progress, body: body, text: textNode };
+    return bubble;
   }
 
-  function setBubbleText(bubble, text) {
-    if (bubble && bubble.text) bubble.text.textContent = text || "";
+  function setBubbleText(bubble, text, opts) {
+    if (!bubble || !bubble.text) return;
+    opts = opts || {};
+    var raw = text == null ? "" : String(text);
+    if (opts.markdown) {
+      renderMarkdownInto(bubble.text, raw);
+    } else {
+      bubble.text.classList.remove("md");
+      bubble.text._rawText = undefined;
+      bubble.text.textContent = raw;
+    }
   }
 
   function scrollToBottom() {
@@ -213,7 +298,7 @@
     if (ev.type === "command") {
       bubble.root.classList.remove("thinking");
       bubble.progress.hidden = true;
-      setBubbleText(bubble, ev.text || "");
+      setBubbleText(bubble, ev.text || "", { markdown: false });
       scrollToBottom();
       return;
     }
@@ -221,7 +306,8 @@
       bubble.root.classList.remove("thinking");
       bubble.progress.hidden = true;
       if (ev.kind !== "command") {
-        setBubbleText(bubble, ev.text || "（没有返回内容）");
+        var useMd = ev.ok !== false && !ev.stopped;
+        setBubbleText(bubble, ev.text || "（没有返回内容）", { markdown: useMd });
       }
       if (ev.ok === false) bubble.root.classList.add("error");
       if (ev.session_switched && ev.session_id) {
@@ -390,8 +476,7 @@
         } else {
           loadSessionList();
         }
-        var inp = $("#chat-input");
-        if (inp) inp.focus();
+        // 同理：回复结束后不再自动 focus，避免手机端输入法反复弹出。
       });
     }
 
@@ -464,7 +549,12 @@
     messages.forEach(function (m) {
       if (!m || !m.role) return;
       var role = m.role === "user" ? "user" : "assistant";
-      var bubble = addBubble(role, m.text || "", { image: m.image || null });
+      var useMd = role === "assistant" && m.kind !== "error"
+        && m.kind !== "command" && !m.stopped;
+      var bubble = addBubble(role, m.text || "", {
+        image: m.image || null,
+        markdown: useMd
+      });
       if (m.kind === "error") bubble.root.classList.add("error");
     });
     scrollToBottom();
@@ -719,7 +809,7 @@
     (data.sections || []).forEach(function (sec) {
       if (sec.collapsed && !advancedShown) {
         advancedShown = true;
-        form.appendChild(el("div", { class: "advanced-title", text: "高级设置（视觉 / 搜索 / 飞书 / Slack / MQTT / 运行参数）" }));
+        form.appendChild(el("div", { class: "advanced-title", text: "高级设置（视觉 / 搜索 / 企业微信 / 飞书 / Slack / MQTT / 运行参数）" }));
       }
       var details = el("details", { class: "config-section", "data-section": sec.id });
       if (!sec.collapsed) details.open = true;
@@ -915,16 +1005,18 @@
       ])
     ]));
 
-    // 企业微信机器人
+    // 平台机器人（企业微信 / 飞书，同一时间只托管一个）
     var b = data.bridge || {};
+    var bridgeLabel = b.platform_label || "机器人";
     var stateText = BRIDGE_STATE_TEXT[b.state] || b.state || "未知";
     var bridgeBadge = el("span", {
       class: "badge " + (b.state === "running" ? "ok" : (b.state === "error" ? "warn" : "")),
       text: stateText
     });
     var bridgeCard = el("div", { class: "card" });
-    bridgeCard.appendChild(el("h3", { text: "企业微信机器人（同进程托管）" }));
+    bridgeCard.appendChild(el("h3", { text: bridgeLabel + "（同进程托管）" }));
     bridgeCard.appendChild(kvList([
+      ["平台", bridgeLabel],
       ["状态", bridgeBadge],
       ["连接", b.connected === null || b.connected === undefined ? "—" : (b.connected ? "已订阅" : "未订阅")],
       ["详情", b.detail || "—"],
@@ -933,7 +1025,7 @@
     ]));
     var actions = el("div", { class: "bridge-actions" });
     var startBtn = el("button", {
-      class: "btn primary small", type: "button", text: "启动企微机器人",
+      class: "btn primary small", type: "button", text: "启动" + bridgeLabel,
       disabled: b.state === "running" || b.state === "starting"
     });
     var stopBtn = el("button", {
@@ -943,7 +1035,7 @@
     startBtn.addEventListener("click", function () {
       startBtn.disabled = true;
       api("/api/bridge/start", {}).then(function () {
-        toast("企业微信机器人已启动"); return loadStatus();
+        toast(bridgeLabel + "已启动"); return loadStatus();
       }).catch(function (err) {
         toast(errList(err), true); return loadStatus();
       });
@@ -951,7 +1043,7 @@
     stopBtn.addEventListener("click", function () {
       stopBtn.disabled = true;
       api("/api/bridge/stop", {}).then(function () {
-        toast("企业微信机器人已停止"); return loadStatus();
+        toast(bridgeLabel + "已停止"); return loadStatus();
       }).catch(function (err) {
         toast(errList(err), true); return loadStatus();
       });
@@ -961,7 +1053,7 @@
     bridgeCard.appendChild(actions);
     bridgeCard.appendChild(el("p", {
       class: "hint",
-      text: "同一个机器人只允许一个实例在线；若本机已有多套桥共用端口/机器人，请先停掉另一套。"
+      text: "同一时间只托管一个平台（企业微信 / 飞书），可在「配置」页切换；同一个机器人只允许一个实例在线。"
     }));
     cards.appendChild(bridgeCard);
 
@@ -1003,15 +1095,116 @@
     }, 8000);
   }
 
+  // ---------------- 检查更新（Android 壳注入 app_ver） ----------------
+
+  function queryParam(name) {
+    var q = window.location.search || "";
+    var m = new RegExp("[?&]" + name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "=([^&]*)").exec(q);
+    if (!m) return "";
+    try { return decodeURIComponent(m[1].replace(/\+/g, " ")); } catch (e) { return m[1]; }
+  }
+
+  function appRuntimeInfo() {
+    var vc = parseInt(queryParam("app_ver"), 10);
+    return {
+      versionCode: (isFinite(vc) && vc > 0) ? vc : 0,
+      versionName: queryParam("app_ver_name")
+    };
+  }
+
+  function openExternalUrl(url) {
+    if (!url) return;
+    if (window.BitAndroid && typeof window.BitAndroid.openExternal === "function") {
+      try { window.BitAndroid.openExternal(url); return; } catch (e) {}
+    }
+    var a = document.createElement("a");
+    a.href = url;
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  }
+
+  function initUpdateCheck() {
+    var info = appRuntimeInfo();
+    // 仅在 Android 壳里检查移动端更新；PC 浏览器没有 app_ver，不弹安装包提示。
+    if (!info.versionCode) return;
+    api("/api/update?version_code=" + encodeURIComponent(String(info.versionCode)))
+      .then(function (data) {
+        if (!data || !data.ok || !data.has_update || !data.latest) return;
+        var latest = data.latest;
+        try {
+          if (window.sessionStorage.getItem("bit-update-dismissed")
+              === String(latest.versionCode)) return;
+        } catch (e) {}
+        var banner = $("#update-banner");
+        var titleEl = $("#update-title");
+        var notesEl = $("#update-notes");
+        var dlBtn = $("#btn-update-download");
+        var mirrorBtn = $("#btn-update-mirror");
+        var closeBtn = $("#btn-update-dismiss");
+        if (!banner || !dlBtn) return;
+        var title = "发现新版本 " + (latest.versionName || "");
+        if (info.versionName) title += "（当前 " + info.versionName + "）";
+        if (titleEl) titleEl.textContent = title;
+        if (notesEl) notesEl.textContent = latest.notes || "点击下载最新安装包，安装后数据会保留。";
+        var primary = latest.downloadUrl || latest.mirrorUrl || "";
+        var mirror = latest.mirrorUrl || "";
+        dlBtn.hidden = !primary;
+        dlBtn.onclick = function () { openExternalUrl(primary); };
+        if (mirrorBtn) {
+          mirrorBtn.hidden = !mirror || mirror === primary;
+          mirrorBtn.onclick = function () { openExternalUrl(mirror); };
+        }
+        if (closeBtn) {
+          closeBtn.onclick = function () {
+            banner.hidden = true;
+            try {
+              window.sessionStorage.setItem("bit-update-dismissed", String(latest.versionCode));
+            } catch (e) {}
+          };
+        }
+        banner.hidden = false;
+      })
+      .catch(function () {});
+  }
+
   // ---------------- 启动 ----------------
+
+  function initMarkdownLinks() {
+    document.addEventListener("click", function (ev) {
+      var node = ev.target;
+      var a = null;
+      while (node && node !== document) {
+        if (node.nodeType === 1 && node.tagName === "A") { a = node; break; }
+        if (node.nodeType === 1 && node.classList && node.classList.contains("md")) return;
+        node = node.parentNode;
+      }
+      if (!a) return;
+      var md = null;
+      var p = a.parentNode;
+      while (p && p !== document) {
+        if (p.nodeType === 1 && p.classList && p.classList.contains("md")) { md = p; break; }
+        p = p.parentNode;
+      }
+      if (!md) return;
+      var href = a.getAttribute("href") || "";
+      if (!/^https?:\/\//i.test(href)) { ev.preventDefault(); return; }
+      ev.preventDefault();
+      openExternalUrl(href);
+    });
+  }
 
   function init() {
     $all(".tab").forEach(function (t) {
       t.addEventListener("click", function () { switchTab(t.dataset.tab); });
     });
+    initMarkdownLinks();
     initChat();
     initConfig();
     initStatus();
+    initUpdateCheck();
     loadConfig();
     loadStatus();
     loadSessionList().then(function () {

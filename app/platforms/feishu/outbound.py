@@ -33,13 +33,21 @@ CARD_TEXT_MAX_BYTES = 28000
 
 
 class FeishuBubble:
-    """一条 CardKit 流式卡片 —— 契约里 `plat_open_bubble` 的飞书答案。
+    """一条飞书流式气泡（契约里 `plat_open_bubble` 的飞书答案）。
 
-    生命周期（3b 已实测）：
+    优先走 **CardKit 流式卡片**（需要应用权限 `cardkit:card:write`）：
         建卡（`streaming_mode: true` + 元素带 `element_id`）
         → 以 `{"type":"card","data":{"card_id":…}}` 当消息回出去
         → 逐帧改元素内容（`sequence` 必须递增）
         → 收口（`card.settings` 把 `streaming_mode` 置 false）
+
+    若 CardKit 建卡被明确拒绝（常见：应用没开通 `cardkit:card:write`），
+    自动回退为 **普通消息卡片 + PATCH 更新**（只需要 `im:message` /
+    `im:message:send_as_bot` 发送权限）：
+        → 以 `msg_type=interactive` 回复触发消息（拿到消息 `message_id`）
+        → 后续每次用 `PATCH /im/v1/messages/:message_id` 整张卡片覆盖更新
+        → 收口时最后一次 PATCH 已经把正文写进去了，无需额外收口
+    两条路都回在触发消息下面（话题内回复），不会再另发独立消息。
 
     ⚠️ 与企微 `Stream` 的语义对齐点：返回值同样带 `dead`。
        `dead=True` 的约定是「这一帧**什么都没发出去**，可以安全改道」；
@@ -54,6 +62,8 @@ class FeishuBubble:
         self.chatid = chatid
         self.chat_type = chat_type
         self.card_id = ""
+        self.message_id_out = ""
+        self.mode = ""            # "" | "cardkit" | "message_card"
         self.seq = 0
         self.created = False
         self.closed = False
@@ -62,6 +72,19 @@ class FeishuBubble:
     def _next_seq(self):
         self.seq += 1
         return self.seq
+
+    def _card_payload(self, content, streaming):
+        """Card 2.0 JSON；`update_multi` 必须为 true（流式/更新都要求共享卡片）。"""
+        config = {"update_multi": True}
+        if streaming:
+            config["streaming_mode"] = True
+        return {
+            "schema": "2.0",
+            "config": config,
+            "body": {"elements": [
+                {"tag": "markdown", "element_id": self.ELEMENT_ID, "content": content},
+            ]},
+        }
 
     def send(self, content, finish):
         with self._lock:
@@ -80,34 +103,51 @@ class FeishuBubble:
             if not self.created:
                 r = self._open(content)
                 if not r["sent"]:
-                    return r            # `_open` 已经把 dead / unknown 标清楚了
+                    if r.get("unknown"):
+                        # 结果未知时不能再开第二条（否则用户会看到两张卡）
+                        self.closed = True
+                    return r
                 self.created = True
                 if finish:
                     self.closed = True
-                    self._close_stream()
+                    if self.mode == "cardkit":
+                        self._close_stream()
                 return r
 
             r = self._push(content)
             if finish:
                 self.closed = True
-                if r["sent"]:
+                if r["sent"] and self.mode == "cardkit":
                     self._close_stream()
             return r
 
-    # -- 内部三步 --
+    # -- 内部：两条气泡通道 --
 
     def _open(self, content):
-        """建卡 + 把卡片当消息回出去。返回契约三元组，并标好 dead / unknown。"""
+        """建气泡：先 CardKit 原生流式；明确失败再退回普通消息卡片。"""
+        r = self._open_cardkit(content)
+        if not r.get("dead"):
+            return r
+        log.warning("[feishu] CardKit 流式气泡不可用（code=%s %s）"
+                    "⇒ 回退为普通消息卡片（回复 + PATCH 更新）",
+                    r.get("errcode"), (r.get("errmsg") or "")[:120])
+        r2 = self._open_message_card(content)
+        if r2.get("sent"):
+            self.mode = "message_card"
+            return r2
+        if r2.get("unknown"):
+            return r2
+        log.warning("[feishu] 普通消息卡片也不可用（code=%s %s）"
+                    "⇒ 交给文本分片降级",
+                    r2.get("errcode"), (r2.get("errmsg") or "")[:120])
+        return dict(r2, dead=True)
+
+    def _open_cardkit(self, content):
+        """CardKit：建卡 + 把卡片当消息回出去。返回三元组并标好 dead / unknown。"""
         from lark_oapi.api.cardkit.v1 import (
             CreateCardRequest, CreateCardRequestBody,
         )
-        card = {
-            "schema": "2.0",
-            "config": {"streaming_mode": True, "update_multi": True},
-            "body": {"elements": [
-                {"tag": "markdown", "element_id": self.ELEMENT_ID, "content": content},
-            ]},
-        }
+        card = self._card_payload(content, streaming=True)
 
         def _create():
             body = (CreateCardRequestBody.builder()
@@ -119,19 +159,16 @@ class FeishuBubble:
         r = self.b._feishu_call("建卡", _create)
         if not r["sent"]:
             # 卡都没建出来 ⇒ 这一帧什么都没发，可以安全改道
-            self.closed = True
             return dict(r, dead=True)
         # 卡号在**原始响应**里（`_feishu_call` 的 `raw` 字段），不在结果码三元组里。
         self.card_id = getattr(getattr(r.get("raw"), "data", None), "card_id", "") or ""
         if not self.card_id:
             log.error("[feishu] 建卡成功但没拿到 card_id，气泡不可用")
-            self.closed = True
             return {"sent": False, "errcode": None,
                     "errmsg": "no card_id", "dead": True}
 
         r2 = self.b._reply_card(self.message_id, self.card_id)
         if not r2["sent"]:
-            self.closed = True
             if r2.get("errcode") is None:
                 # **结果未知**：卡片有可能已经发出去了。
                 # ⇒ 绝不能标 dead（dead 的约定是"什么都没发出去、可以安全改道"），
@@ -142,10 +179,37 @@ class FeishuBubble:
                 return dict(r2, unknown=True)
             return dict(r2, dead=True)
 
-        self.created = True
+        self.mode = "cardkit"
         return r2
 
+    def _open_message_card(self, content):
+        """普通消息卡片：以 interactive 消息回复触发消息，拿到 message_id 供 PATCH。"""
+        payload = self._card_payload(content, streaming=False)
+        card_json = json.dumps(payload, ensure_ascii=False)
+        nbytes = len(card_json.encode("utf-8"))
+        if nbytes > CARD_TEXT_MAX_BYTES:
+            return {"sent": False, "errcode": FEISHU_TOO_LONG,
+                    "errmsg": f"local: card json {nbytes}B > {CARD_TEXT_MAX_BYTES}",
+                    "dead": True}
+
+        r = self.b._reply_card_json(self.message_id, card_json)
+        if not r["sent"]:
+            if r.get("errcode") is None:
+                log.error("[feishu] 普通消息卡片回复结果未知（%s），正文将另发一条",
+                          (r.get("errmsg") or "")[:80])
+                return dict(r, unknown=True)
+            return dict(r, dead=True)
+        mid = getattr(getattr(r.get("raw"), "data", None), "message_id", "") or ""
+        if not mid:
+            log.error("[feishu] 普通消息卡片已回复但没拿到 message_id，无法后续更新")
+            return {"sent": False, "errcode": None,
+                    "errmsg": "no message_id", "unknown": True}
+        self.message_id_out = mid
+        return r
+
     def _push(self, content):
+        if self.mode == "message_card":
+            return self._push_message_card(content)
         from lark_oapi.api.cardkit.v1 import (
             ContentCardElementRequest, ContentCardElementRequestBody,
         )
@@ -160,6 +224,32 @@ class FeishuBubble:
                 .request_body(body).build())
 
         return self.b._feishu_call(f"流式帧 seq={seq}", _do)
+
+    def _push_message_card(self, content):
+        """PATCH 整张卡片（全量覆盖）——普通消息卡片模式的"流式"更新。"""
+        from lark_oapi.api.im.v1.model.patch_message_request import (
+            PatchMessageRequest,
+        )
+        from lark_oapi.api.im.v1.model.patch_message_request_body import (
+            PatchMessageRequestBody,
+        )
+        payload = self._card_payload(content, streaming=False)
+        card_json = json.dumps(payload, ensure_ascii=False)
+        nbytes = len(card_json.encode("utf-8"))
+        if nbytes > CARD_TEXT_MAX_BYTES:
+            return {"sent": False, "errcode": FEISHU_TOO_LONG,
+                    "errmsg": f"local: card json {nbytes}B > {CARD_TEXT_MAX_BYTES}"}
+
+        body = PatchMessageRequestBody.builder().content(card_json).build()
+        req = (PatchMessageRequest.builder()
+               .message_id(self.message_id_out)
+               .request_body(body).build())
+
+        def _do():
+            return self.b.cli.im.v1.message.patch(req)
+
+        return self.b._feishu_call(
+            f"更新消息卡片 {self.message_id_out[-8:]}", _do)
 
     def _close_stream(self):
         """收口。失败只记日志 —— 卡片停在"还在长"的状态，但内容已经是对的。"""
@@ -298,12 +388,31 @@ class FeishuOutboundMixin:
 
         return self._feishu_call(f"reply card {card_id[-8:]}", _do)
 
+    def _reply_card_json(self, message_id, card_json):
+        """把普通 Card 2.0 JSON 以 interactive 消息回复出去（返回消息三元组）。
+
+        与 `_reply_card` 的区别：CardKit 传的是卡片实体 id，这里传的是完整卡片 JSON。
+        只需要发送消息权限（`im:message` / `im:message:send_as_bot`）。
+        """
+        from lark_oapi.api.im.v1 import ReplyMessageRequest, ReplyMessageRequestBody
+        body = (ReplyMessageRequestBody.builder()
+                .content(card_json).msg_type("interactive").build())
+
+        def _do():
+            return self.cli.im.v1.message.reply(
+                ReplyMessageRequest.builder().message_id(message_id)
+                .request_body(body).build())
+
+        short = (message_id or "")[-8:]
+        return self._feishu_call(f"reply card {short}", _do)
+
     def send_update_card(self, token, card):
         """就地更新已发卡片。
 
         ⚠️ **飞书只有一条通道能干这件事：卡片回调的返回值。**
-        回调之外没有可用的"改这张卡"接口（消息级 PATCH 我们**没实测过**，
-        所以不在这里假装能用）。不在回调上下文里就如实返回"没送达"，
+        回调之外没有可用的"就地改按钮"接口（消息级 PATCH 是全量覆盖卡片，
+        用于普通消息卡片气泡更新，见 `FeishuBubble._push_message_card`；
+        不适合审批卡的按钮状态替换）。不在回调上下文里就如实返回"没送达"，
         让内核走它自己的降级路径 —— 绝不假装成功。
         """
         ctx = getattr(self, "_card_ctx", None)
@@ -356,7 +465,8 @@ class FeishuOutboundMixin:
             finally:
                 self._reply_q.task_done()
 
-    def _post_reply(self, message_id, content):
+    def _reply_text(self, message_id, content):
+        """以文本回复一条消息（返回统一三元组；与 `_post_reply` 同一条 API）。"""
         from lark_oapi.api.im.v1 import ReplyMessageRequest, ReplyMessageRequestBody
         body = (ReplyMessageRequestBody.builder()
                 .content(json.dumps({"text": content or ""}, ensure_ascii=False))
@@ -367,18 +477,37 @@ class FeishuOutboundMixin:
                 ReplyMessageRequest.builder().message_id(message_id)
                 .request_body(body).build())
 
-        r = self._feishu_call(f"reply -> {message_id[-8:]}", _do)
-        return r["sent"]
+        return self._feishu_call(f"reply -> {(message_id or '')[-8:]}", _do)
+
+    def _post_reply(self, message_id, content):
+        return self._reply_text(message_id, content)["sent"]
+
+    def _send_text_target(self, chatid, chat_type, text, reply_to=""):
+        """发一条文本：有 `reply_to` 先按话题回复；平台明确拒绝再退回主动发送。
+
+        `reply_to` 是自己收到的触发消息 `message_id`。结果未知（errcode=None）
+        绝不退回复发（会把同一条答案发两遍）。
+        """
+        if reply_to:
+            r = self._reply_text(reply_to, text)
+            if r["sent"] or r.get("errcode") is None:
+                return r
+            log.warning("[feishu][reply] 话题回复失败 code=%s %s ⇒ 改走主动发送",
+                        r.get("errcode"), (r.get("errmsg") or "")[:120])
+        return self.send_text(chatid, chat_type, text)
 
     # -- 分片 --
 
-    def send_chunks(self, chatid, chat_type, text):
+    def send_chunks(self, chatid, chat_type, text, reply_to=""):
         """**先整条发**；只有被 `230025`（超长）拒了，才切开重发。
 
         与企微同一条策略（用户 2026-10-27 认可）：绝大多数回答一条就读完了，
         预切只会把它拆得又碎又多一次失败机会。
         上限是企微的 7.5 倍 ⇒ 切分粒度也按飞书自己的来（`FEISHU_CHUNK_BYTES`），
         **不照搬企微的 18000**。
+
+        `reply_to`：传触发消息的 `message_id` 时优先按话题（回复）发送，
+        这样气泡降级后仍挂在用户那条消息下面，而不是另发一条独立消息。
 
         返回未送达列表 `[(label, {errcode, errmsg}), …]`，空列表 = 全部送达。
         """
@@ -387,7 +516,7 @@ class FeishuOutboundMixin:
             return []
         nbytes = len(text.encode("utf-8"))
 
-        r = self.send_text(chatid, chat_type, text)
+        r = self._send_text_target(chatid, chat_type, text, reply_to=reply_to)
         if r["sent"]:
             return []
 
@@ -395,47 +524,54 @@ class FeishuOutboundMixin:
             # 没拿到结果 = **结果未知**，不是"失败"。按项目约定，不能让用户以为
             # 没发出去而重发 —— 重发会让 Agent 把刚才那件事再做一遍。
             log.error("[feishu][send] 结果未知（%s），不重发", (r["errmsg"] or "")[:80])
-            self.send_text(chatid, chat_type,
-                           "❔ **推送结果未知**：没拿到平台的明确结果。\n"
-                           "> 它可能已经发出去了，也可能没有。**先翻一下有没有**，"
-                           "别急着重发 —— 重发会让它把刚才那件事再做一遍。")
+            self._send_text_target(
+                chatid, chat_type,
+                "❔ **推送结果未知**：没拿到平台的明确结果。\n"
+                "> 它可能已经发出去了，也可能没有。**先翻一下有没有**，"
+                "别急着重发 —— 重发会让它把刚才那件事再做一遍。",
+                reply_to=reply_to)
             return [(0, r)]
 
         if r["errcode"] != FEISHU_TOO_LONG:
             log.error("[feishu][send] 整条发送失败 %dB code=%s %s",
                       nbytes, r["errcode"], (r["errmsg"] or "")[:160])
-            self.send_text(chatid, chat_type,
-                           f"⚠️ **结果没能送达**（code=`{r['errcode']}`，{nbytes} 字节）。\n"
-                           f"> 平台明确拒收了，内容没发出去。看桥的日志。")
+            self._send_text_target(
+                chatid, chat_type,
+                f"⚠️ **结果没能送达**（code=`{r['errcode']}`，{nbytes} 字节）。\n"
+                f"> 平台明确拒收了，内容没发出去。看桥的日志。",
+                reply_to=reply_to)
             return [(0, r)]
 
         parts = chunk_md(text, self.feishu_chunk_bytes)
         log.warning("[feishu][send] 整条 %dB 超限被拒，切成 %d 片重发", nbytes, len(parts))
-        return self._send_parts(chatid, chat_type, parts)
+        return self._send_parts(chatid, chat_type, parts, reply_to=reply_to)
 
-    def _send_parts(self, chatid, chat_type, parts):
+    def _send_parts(self, chatid, chat_type, parts, reply_to=""):
         n = len(parts)
         failed = []
         for i in range(1, n + 1):
             p = parts[i - 1]
             body = f"({i}/{n})\n{p}" if n > 1 else p
-            failed.extend(self._send_piece(chatid, chat_type, body, i, n))
+            failed.extend(self._send_piece(chatid, chat_type, body, i, n,
+                                           reply_to=reply_to))
         if failed:
             label, rf = failed[0]
             log.error("[feishu][send] 有 %d 段未送达，首段 %s/%d code=%s",
                       len(failed), label, n, rf["errcode"])
-            self.send_text(chatid, chat_type,
-                           f"⚠️ **有 {len(failed)} 段内容没送达**（首段：第 {label}/{n} 段，"
-                           f"code=`{rf['errcode']}`）。\n> 上面的回答可能不完整，别把它当全文。")
+            self._send_text_target(
+                chatid, chat_type,
+                f"⚠️ **有 {len(failed)} 段内容没送达**（首段：第 {label}/{n} 段，"
+                f"code=`{rf['errcode']}`）。\n> 上面的回答可能不完整，别把它当全文。",
+                reply_to=reply_to)
         return failed
 
-    def _send_piece(self, chatid, chat_type, body, idx, n, depth=0):
+    def _send_piece(self, chatid, chat_type, body, idx, n, depth=0, reply_to=""):
         """发一片；仍超长就按字节对半再发（最多 3 层）。
 
         正常走不到这里 —— 只有"实际可用字节比我们以为的更小"时才触发
         （比如加了 `(i/n)` 前缀后刚好越界）。
         """
-        r = self.send_text(chatid, chat_type, body)
+        r = self._send_text_target(chatid, chat_type, body, reply_to=reply_to)
         if r["sent"]:
             return []
         if r["errcode"] == FEISHU_TOO_LONG and depth < 3:
@@ -446,7 +582,8 @@ class FeishuOutboundMixin:
                 out = []
                 for k, h in enumerate(halves, 1):
                     out.extend(self._send_piece(
-                        chatid, chat_type, f"({idx}/{n} 续{k})\n{h}", idx, n, depth + 1))
+                        chatid, chat_type, f"({idx}/{n} 续{k})\n{h}", idx, n,
+                        depth + 1, reply_to=reply_to))
                 return out
         return [(str(idx), r)]
 
@@ -455,13 +592,14 @@ class FeishuOutboundMixin:
 
         退化路径的硬要求是**不丢内容**，顺序是：
           ① 整条塞进气泡（绝大多数回答走到这里就结束了）；
-          ② 气泡不可用（建卡失败 / 已关闭）⇒ `send_chunks`（另发一条）；
+          ② 气泡不可用（建卡失败 / 已关闭 / 太长）⇒ 回复到触发消息下面（话题内）；
           ③ **结果未知 ⇒ 绝不重发**（沿用项目总约定）；
-          ④ 明确被拒（含"太长"）⇒ `send_chunks`。
+          ④ 明确被拒（含"太长"）⇒ 发送到触发消息下面。
         """
         text = text or ""
         if not text:
             return []
+        reply_to = getattr(st, "message_id", "") or ""
 
         r = st.send(text, finish=True)
         if r["sent"]:
@@ -470,21 +608,21 @@ class FeishuOutboundMixin:
             # 气泡那条消息**可能发出去了也可能没有** ⇒ 正文另发一条。
             # 宁可用户多看到一张空卡，也不能让答案消失。
             log.error("[feishu][deliver] 气泡结果未知 ⇒ 正文另发一条")
-            failed = self.send_chunks(chatid, chat_type, text)
+            failed = self.send_chunks(chatid, chat_type, text, reply_to=reply_to)
             self.send_text(chatid, chat_type,
                            "☝️ 上面若有一张停在「处理中」的卡片，请忽略它 —— 正文见上一条。")
             return failed
         if r.get("dead"):
-            log.warning("[feishu][deliver] 气泡不可用（%s）⇒ 正文改走主动推送",
+            log.warning("[feishu][deliver] 气泡不可用（%s）⇒ 正文回复到触发消息下面",
                         r.get("errmsg"))
-            return self.send_chunks(chatid, chat_type, text)
+            return self.send_chunks(chatid, chat_type, text, reply_to=reply_to)
         if r["errcode"] == FEISHU_TOO_LONG:
             # 正文放不进一张卡：**先把气泡收口**，别让它永远停在「处理中」，
             # 然后整条改走文本分片（内容一点不少）。
             st.send("✅ 已完成，回答较长，见下一条 ↓", finish=True)
             log.warning("[feishu][deliver] 正文 %dB 超过卡片容量 ⇒ 改走文本分片",
                         len(text.encode("utf-8")))
-            return self.send_chunks(chatid, chat_type, text)
+            return self.send_chunks(chatid, chat_type, text, reply_to=reply_to)
         if r["errcode"] is None:
             log.error("[feishu][deliver] 定稿没拿到结果，按「结果未知」处理")
             self.send_text(chatid, chat_type,
@@ -493,6 +631,6 @@ class FeishuOutboundMixin:
                            "别急着重发。")
             return [(0, r)]
 
-        log.warning("[feishu][deliver] 气泡定稿失败 code=%s ⇒ 整条改走主动推送",
+        log.warning("[feishu][deliver] 气泡定稿失败 code=%s ⇒ 整条改走文本分片",
                     r["errcode"])
-        return self.send_chunks(chatid, chat_type, text)
+        return self.send_chunks(chatid, chat_type, text, reply_to=reply_to)

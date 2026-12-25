@@ -260,9 +260,40 @@ def test_config_io():
         check("未设置的密钥标未填写",
               keys["WECOM_BOT_SECRET"]["is_set"] is True
               and keys["CC_MQTT_PASSWORD"]["is_set"] is False)
-        check("首屏只展开云端大模型 + 企微",
+        check("首屏只展开云端大模型 + 聊天平台总开关",
               [s["id"] for s in view["sections"] if not s["collapsed"]]
-              == ["llm", "wecom"])
+              == ["llm", "platform"])
+        by_id = {s["id"]: s for s in view["sections"]}
+        master_keys = [f["key"] for f in by_id["platform"]["fields"]]
+        wecom_keys = [f["key"] for f in by_id["wecom"]["fields"]]
+        check("总开关只放平台选择与自启，不含企微凭据",
+              master_keys == ["PLATFORM", "CC_WEB_AUTOSTART_BRIDGE"]
+              and "WECOM_BOT_ID" not in master_keys
+              and wecom_keys == ["WECOM_BOT_ID", "WECOM_BOT_SECRET",
+                                 "WECOM_BOT_NAME"])
+        check("企微 / 飞书统一提供机器人 Bot ID 入口（Slack 不需要）",
+              all(by_id[sid]["fields"][0]["label"].startswith("机器人 Bot ID")
+                  for sid in ("wecom", "feishu"))
+              and by_id["feishu"]["fields"][0]["key"] == "FEISHU_APP_ID"
+              and [f["key"] for f in by_id["slack"]["fields"]]
+              == ["SLACK_BOT_NAME", "SLACK_BOT_TOKEN", "SLACK_APP_TOKEN"],
+              str({sid: [(f["key"], f["label"]) for f in by_id[sid]["fields"]]
+                   for sid in ("wecom", "feishu", "slack")}))
+        check("企微 / 飞书 / Slack 都提供机器人显示名入口",
+              [(f["key"], f["label"]) for f in by_id["wecom"]["fields"]][-1]
+              == ("WECOM_BOT_NAME", "机器人显示名")
+              and [(f["key"], f["label"]) for f in by_id["feishu"]["fields"]][-1]
+              == ("FEISHU_BOT_NAME", "机器人显示名")
+              and [(f["key"], f["label"]) for f in by_id["slack"]["fields"]][0]
+              == ("SLACK_BOT_NAME", "机器人显示名"),
+              str({sid: [(f["key"], f["label"]) for f in by_id[sid]["fields"]]
+                   for sid in ("wecom", "feishu", "slack")}))
+        check("平台说明不再写「无需填写用户 ID」",
+              all("无需填写" not in (s.get("desc") or "")
+                  for s in view["sections"]))
+        check("最大输出 token 带简述",
+              bool(keys["CC_CLOUD_NUM_PREDICT"].get("help"))
+              and keys["CC_CLOUD_NUM_PREDICT"]["default"] == "1024")
 
         path = os.path.join(tmp, ".env")
         with open(path, "wb") as f:
@@ -346,6 +377,36 @@ def test_validation():
             {"CC_HARNESS": "openai", "CC_CLOUD_BASE_URL": "https://x",
              "CC_CLOUD_MODEL": "m", "CC_CLOUD_API_KEY": "k"}, root=tmp)
         check("企微凭据齐全即可保存（不要求 userid 白名单）", not errors, f"{errors}")
+        ok, errors = web_config.normalize_values(
+            {"FEISHU_APP_ID": "cli_x"},
+            {"CC_HARNESS": "openai", "CC_CLOUD_BASE_URL": "https://x",
+             "CC_CLOUD_MODEL": "m", "CC_CLOUD_API_KEY": "k"}, root=tmp)
+        check("飞书半配置报错", any("Secret" in e for e in errors), f"{errors}")
+        ok, errors = web_config.normalize_values(
+            {"PLATFORM": "feishu"},
+            {"CC_HARNESS": "openai", "CC_CLOUD_BASE_URL": "https://x",
+             "CC_CLOUD_MODEL": "m", "CC_CLOUD_API_KEY": "k"}, root=tmp)
+        check("选飞书平台但缺凭据报错",
+              any("飞书 App ID" in e for e in errors), f"{errors}")
+        ok, errors = web_config.normalize_values(
+            {"PLATFORM": "feishu", "FEISHU_APP_ID": "cli_x",
+             "FEISHU_APP_SECRET": "sec_x"},
+            {"CC_HARNESS": "openai", "CC_CLOUD_BASE_URL": "https://x",
+             "CC_CLOUD_MODEL": "m", "CC_CLOUD_API_KEY": "k"}, root=tmp)
+        check("选飞书平台且凭据齐全可保存", not errors, f"{errors}")
+        ok, errors = web_config.normalize_values(
+            {"FEISHU_BOT_NAME": "比特", "SLACK_BOT_NAME": "比特"},
+            {"CC_HARNESS": "openai", "CC_CLOUD_BASE_URL": "https://x",
+             "CC_CLOUD_MODEL": "m", "CC_CLOUD_API_KEY": "k"}, root=tmp)
+        check("机器人显示名可单独保存（不触发平台半配置）",
+              not errors and ok.get("FEISHU_BOT_NAME") == "比特"
+              and ok.get("SLACK_BOT_NAME") == "比特", f"{errors}")
+        ok, errors = web_config.normalize_values(
+            {"PLATFORM": "slack"},
+            {"CC_HARNESS": "openai", "CC_CLOUD_BASE_URL": "https://x",
+             "CC_CLOUD_MODEL": "m", "CC_CLOUD_API_KEY": "k"}, root=tmp)
+        check("Web 平台选择拒绝未托管平台",
+              any(("只能是" in e or "取值不合法" in e) for e in errors), f"{errors}")
         schema_keys = {f["key"] for sec in web_config.SCHEMA for f in sec["fields"]}
         check("Web 模板已移除平台本地白名单字段",
               not ({"WECOM_ALLOWED_USERIDS", "FEISHU_ALLOWED_OPENIDS",
@@ -488,6 +549,12 @@ def test_runtime_chat():
         check("命令走 command + done 事件",
               [e["type"] for e in evs] == ["command", "done"]
               and evs[-1]["kind"] == "command")
+        detail = rt.session_detail()
+        check("命令回复持久化标 kind=command（刷新后按纯文本显示）",
+              bool(detail["messages"])
+              and detail["messages"][-1].get("role") == "assistant"
+              and detail["messages"][-1].get("kind") == "command",
+              str(detail["messages"][-1:] if detail["messages"] else []))
 
         evs = list(rt.chat_events("   "))
         check("空消息返回错误 done", evs[-1]["type"] == "done" and not evs[-1]["ok"])
@@ -672,6 +739,40 @@ def test_runtime_config_and_bridge():
             check("CC_WEB_AUTOSTART_BRIDGE=1 自动启动桥",
                   rt2.status()["bridge"]["state"] == "running")
             rt2.shutdown()
+
+            tmp3 = tmpdir()
+            try:
+                env3 = base_env()
+                env3.update({"PLATFORM": "feishu",
+                             "FEISHU_APP_ID": "cli_x",
+                             "FEISHU_APP_SECRET": "sec_x",
+                             "CC_WEB_AUTOSTART_BRIDGE": "1"})
+                env_path3 = os.path.join(tmp3, ".env")
+                write_env(env_path3, env3)
+                rt3 = web.WebRuntime(
+                    root=tmp3, env_path=env_path3, environ={},
+                    edge_factory=RuntimeFactory(), bridge_factory=factory,
+                    bridge_mutex_fn=lambda n: True)
+                st3 = rt3.status()["bridge"]
+                check("PLATFORM=feishu 时自动启动飞书桥",
+                      st3["state"] == "running" and st3["platform"] == "feishu"
+                      and st3["platform_label"] == "飞书机器人", f"{st3}")
+                saved3 = rt3.save_config({
+                    "CC_CLOUD_BASE_URL": "https://api.example.com/v1",
+                    "CC_CLOUD_MODEL": "model-feishu",
+                    "CC_CLOUD_API_KEY": "",
+                    "PLATFORM": "wecom",
+                    "WECOM_BOT_ID": "b",
+                    "WECOM_BOT_SECRET": "s",
+                })
+                st3b = rt3.status()["bridge"]
+                check("切换平台保存后重启为企微桥",
+                      saved3.get("restarted_bridge") is True
+                      and st3b["state"] == "running"
+                      and st3b["platform"] == "wecom", f"{st3b}")
+                rt3.shutdown()
+            finally:
+                shutil.rmtree(tmp3, ignore_errors=True)
         finally:
             shutil.rmtree(tmp2, ignore_errors=True)
     finally:
@@ -784,6 +885,81 @@ def test_bridge_host():
                 break
             time.sleep(0.01)
         check("线程异常被记录为 error", st["state"] == "error" and "boom" in st["error"])
+
+        # 飞书平台：PLATFORM=feishu 走飞书凭据 / 互斥量 / 状态标签
+        captured_feishu = {}
+
+        class FakeFeishuBridge:
+            def __init__(self, ctx):
+                captured_feishu["platform"] = ctx.get("platform")
+                self.subscribed = threading.Event()
+                self._stop = threading.Event()
+
+            def plat_run(self):
+                self._stop.wait(5.0)
+
+            def plat_stop(self):
+                self._stop.set()
+
+        fenv = {"PLATFORM": "feishu", "FEISHU_APP_ID": "cli_x",
+                "FEISHU_APP_SECRET": "sec_x"}
+        fmutex = []
+
+        def fmutex_fn(name):
+            fmutex.append(name)
+            return True
+
+        hf = WeComBridgeHost(
+            tmp, get_env=lambda: fenv, get_runner=lambda: object(),
+            factory=lambda ctx: FakeFeishuBridge(ctx), mutex_fn=fmutex_fn,
+            environ={})
+        stf = hf.start()
+        check("飞书平台启动后 running 且标签正确",
+              stf["state"] == "running" and stf["platform"] == "feishu"
+              and stf["platform_label"] == "飞书机器人")
+        check("飞书互斥量带 -feishu 后缀",
+              fmutex and fmutex[0].endswith("-feishu"))
+        check("飞书工厂收到 platform=feishu",
+              captured_feishu.get("platform") == "feishu")
+        stf = hf.stop()
+        check("飞书平台停止后 stopped", stf["state"] == "stopped")
+
+        hf2 = WeComBridgeHost(
+            tmp, get_env=lambda: {"PLATFORM": "feishu"},
+            get_runner=lambda: object(),
+            factory=lambda ctx: FakeFeishuBridge(ctx),
+            mutex_fn=lambda n: True, environ={})
+        try:
+            hf2.start()
+            check("飞书缺凭据拒绝启动", False)
+        except BridgeError as e:
+            check("飞书缺凭据拒绝启动", "FEISHU_APP_ID" in str(e))
+
+        # 飞书装配分发：_real_bridge_factory 按 platform 选 FeishuBridge
+        fcap = {}
+
+        class _CapFeishu:
+            def __init__(self, *args, **kwargs):
+                fcap["app_id"] = args[0]
+                fcap["app_secret"] = args[1]
+                fcap["platform_name"] = kwargs.get("platform_name")
+
+        orig_fb, orig_store2 = bridge_mod.FeishuBridge, bridge_mod.Store
+        try:
+            bridge_mod.FeishuBridge = _CapFeishu
+            bridge_mod.Store = lambda path: object()
+            ctxf = {"env": fenv,
+                    "get": lambda k, d="": fenv.get(k, d),
+                    "get_int": lambda k, d=0: d,
+                    "get_bool": lambda k, d=False: d,
+                    "root": tmp, "runner": object(), "instance": "",
+                    "environ": {}, "platform": "feishu"}
+            web_bridge._real_bridge_factory(ctxf)
+        finally:
+            bridge_mod.FeishuBridge, bridge_mod.Store = orig_fb, orig_store2
+        check("飞书工厂装配 FeishuBridge 且平台名正确",
+              fcap.get("app_id") == "cli_x" and fcap.get("app_secret") == "sec_x"
+              and fcap.get("platform_name") == "feishu", f"{fcap}")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -848,6 +1024,34 @@ def test_http():
         check("GET /style.css 200", code == 200 and b"--accent" in raw)
         check("hidden 不会被气泡样式覆盖（修复常驻转圈）",
               b"[hidden] { display: none !important; }" in raw)
+        check("KaTeX 外层设为定位祖先（防止 MathML 隐藏层撑出页面底部空白）",
+              b".msg .text.md .katex { font-size: 1.06em; position: relative; }" in raw)
+        check("页面按顺序加载本地 markdown-it 与渲染器，不静态加载 KaTeX",
+              "/vendor/markdown-it.min.js" in page
+              and "/markdown.js" in page
+              and "/vendor/katex/katex.min.js" not in page
+              and 'src="/app.js"' in page)
+        code, raw, hs = _http(port, "GET", "/markdown.js")
+        check("GET /markdown.js 200",
+              code == 200 and b"BitMarkdown" in raw
+              and "javascript" in hs.get("Content-Type", ""))
+        code, raw, hs = _http(port, "GET", "/vendor/markdown-it.min.js")
+        check("GET /vendor/markdown-it.min.js 200",
+              code == 200 and len(raw) > 100000
+              and "javascript" in hs.get("Content-Type", ""))
+        code, raw, hs = _http(port, "GET", "/vendor/katex/katex.min.css")
+        check("GET /vendor/katex/katex.min.css 200",
+              code == 200 and b".katex" in raw
+              and "text/css" in hs.get("Content-Type", ""))
+        code, raw, hs = _http(port, "GET", "/vendor/katex/katex.min.js")
+        check("GET /vendor/katex/katex.min.js 200",
+              code == 200 and len(raw) > 200000
+              and "javascript" in hs.get("Content-Type", ""))
+        code, raw, hs = _http(port, "GET",
+                              "/vendor/katex/fonts/KaTeX_Main-Regular.woff2")
+        check("GET KaTeX woff2 字体 200",
+              code == 200 and raw.startswith(b"wOF2")
+              and hs.get("Content-Type", "") == "font/woff2")
         check("页面含头像与署名链接",
               "/assets/tx.png" in page
               and "github.com/Ly-Systems-Lab/bit-agent" in page
@@ -879,6 +1083,26 @@ def test_http():
               code == 200 and "sk-secret-12345" not in raw.decode("utf-8")
               and any(f["key"] == "CC_CLOUD_API_KEY" and f["is_set"]
                       for s in cfg["sections"] for f in s["fields"]))
+
+        # 检查更新端点：把 version_code 传进检查函数（外网请求在单测里替换掉）
+        orig_update = web.check_for_update
+        seen_vc = []
+        web.check_for_update = lambda vc: (
+            seen_vc.append(vc) or
+            {"ok": True, "has_update": str(vc) == "14",
+             "current_version_code": 14,
+             "latest": {"versionCode": 15, "versionName": "0.2.3",
+                        "downloadUrl": "https://example.com/a.apk",
+                        "mirrorUrl": "", "notes": ""}})
+        try:
+            code, raw, _ = _http(port, "GET",
+                                 "/api/update?version_code=14", headers=auth)
+            upd = json.loads(raw.decode("utf-8"))
+            check("GET /api/update 返回是否有新版",
+                  code == 200 and upd.get("ok") and upd.get("has_update")
+                  and seen_vc == ["14"], f"{code} {upd} {seen_vc}")
+        finally:
+            web.check_for_update = orig_update
 
         # 跨源 / Host 校验
         code, raw, _ = _http(port, "POST", "/api/config",

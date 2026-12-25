@@ -82,6 +82,27 @@ code {
   box-shadow: 0 1px 4px rgba(15, 23, 42, .08);
 }
 
+.update-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  flex-wrap: wrap;
+  max-width: 900px;
+  margin: 12px auto 0;
+  padding: 10px 14px;
+  background: var(--warn-soft);
+  border: 1px solid #fcd34d;
+  border-radius: 12px;
+  color: #78350f;
+  font-size: 13.5px;
+}
+.update-main { display: flex; flex-direction: column; gap: 2px; min-width: 180px; flex: 1 1 220px; }
+.update-banner strong { font-size: 14px; }
+.update-notes { color: #92400e; font-size: 12.5px; }
+.update-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.update-banner[hidden] { display: none; }
+
 .shell {
   max-width: 900px;
   margin: 0 auto;
@@ -206,6 +227,104 @@ code {
   content: "思考中…";
   color: var(--muted);
 }
+/* Markdown 渲染后的助手气泡（仅 .text.md；用户气泡 / 命令输出仍是 pre-wrap 纯文本） */
+.msg .text.md {
+  display: block;
+  white-space: normal;
+  word-break: break-word;
+}
+.msg .text.md > :first-child { margin-top: 0; }
+.msg .text.md > :last-child { margin-bottom: 0; }
+.msg .text.md p { margin: 0 0 .65em; }
+.msg .text.md h1, .msg .text.md h2, .msg .text.md h3, .msg .text.md h4 {
+  margin: .85em 0 .45em;
+  line-height: 1.35;
+  font-weight: 700;
+}
+.msg .text.md h1 { font-size: 1.28em; }
+.msg .text.md h2 { font-size: 1.16em; }
+.msg .text.md h3 { font-size: 1.07em; }
+.msg .text.md h4 { font-size: 1em; }
+.msg .text.md ul, .msg .text.md ol {
+  margin: .4em 0 .65em;
+  padding-left: 1.35em;
+}
+.msg .text.md li { margin: .22em 0; }
+.msg .text.md li > p { margin: .2em 0; }
+.msg .text.md blockquote {
+  margin: .55em 0;
+  padding: .05em .75em;
+  border-left: 3px solid var(--border);
+  color: var(--muted);
+}
+.msg .text.md hr {
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: .9em 0;
+}
+.msg .text.md a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.msg .text.md code { font-size: .92em; }
+.msg .text.md pre {
+  margin: .55em 0;
+  padding: 9px 10px;
+  background: #0f172a;
+  color: #e2e8f0;
+  border-radius: 9px;
+  overflow-x: auto;
+  white-space: pre;
+  font-size: 12.5px;
+  line-height: 1.5;
+  -webkit-overflow-scrolling: touch;
+}
+.msg .text.md pre code {
+  background: transparent;
+  color: inherit;
+  padding: 0;
+  border-radius: 0;
+  font-size: inherit;
+}
+.msg .text.md table {
+  display: block;
+  width: max-content;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+  margin: .55em 0;
+  font-size: 13px;
+  -webkit-overflow-scrolling: touch;
+}
+.msg .text.md th, .msg .text.md td {
+  border: 1px solid var(--border);
+  padding: 5px 9px;
+  text-align: left;
+  vertical-align: top;
+}
+.msg .text.md th { background: var(--surface-2); font-weight: 600; white-space: nowrap; }
+.msg .text.md .math-block {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+}
+.msg .text.md .katex-display {
+  margin: .55em 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 1px 0;
+}
+/* KaTeX 的 MathML 隐藏层是 position:absolute；.katex 必须作为它的定位祖先，
+   否则它以初始包含块为基准、逃出 .messages 的 overflow 裁剪，在长对话后把页面撑出底部空白。 */
+.msg .text.md .katex { font-size: 1.06em; position: relative; }
+.msg .text.md .math-fallback {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  white-space: pre-wrap;
+  color: var(--muted);
+}
+.msg .text.md .math-error { color: var(--danger); white-space: pre-wrap; }
 @keyframes pulse { 50% { opacity: .35; } }
 
 .composer-wrap {

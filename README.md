@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="License: Apache-2.0" title="许可证：Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-2E7D32?style=flat-square"></a>
-  <a href="../../releases"><img alt="Version 2.6.0" title="最新发行版：v2.6.0" src="https://img.shields.io/badge/version-2.6.0-0A7EA4?style=flat-square"></a>
+  <a href="../../releases"><img alt="Version 2.7.4" title="最新发行版：v2.7.4" src="https://img.shields.io/badge/version-2.7.4-0A7EA4?style=flat-square"></a>
   <a href="#快速开始"><img alt="Platform: Windows / Linux" title="目标平台：Windows / Linux（Python 3.11+）" src="https://img.shields.io/badge/platform-Windows%20%2F%20Linux-C51A4A?style=flat-square"></a>
   <a href="app/core/harness_edge.py"><img alt="Harness: Ollama / OpenAI-compatible" title="模型：不绑定具体型号，本地 Ollama / 云端 OpenAI 兼容，向上兼容" src="https://img.shields.io/badge/harness-Ollama%20%2B%20OpenAI--compatible-4B67B4?style=flat-square"></a>
   <a href="#设备控制协议mqtt"><img alt="Devices: MQTT · multi-device" title="设备：MQTT 多设备兼容（P4 平板 / 曼波小车 / 平衡小车为日常在用的参考实现）" src="https://img.shields.io/badge/devices-MQTT%20%C2%B7%20multi--device-660066?style=flat-square"></a>
@@ -33,7 +33,7 @@
 
 | | |
 |---|---|
-| 💬 **聊天入口** | `app/cli.py` 轻量终端 REPL / 单次问答；`app/web.py` 本机 Web 控制台（对话 + 历史会话 + 单张图片发送 + 配置向导 + 状态 + 同进程企微桥启停，密钥只写不读）；`app/bridge.py` 接入企业微信、飞书、Slack。三者装配**同一套**比特 Agent 核心 |
+| 💬 **聊天入口** | `app/cli.py` 轻量终端 REPL / 单次问答；`app/web.py` 本机 Web 控制台（对话 + 历史会话 + 单张图片发送 + Markdown / KaTeX 公式渲染 + 配置向导 + 状态 + 同进程企微 / 飞书桥启停，同一时间托管一个平台，密钥只写不读）；`app/bridge.py` 接入企业微信、飞书、Slack。三者装配**同一套**比特 Agent 核心 |
 | 🌐 **Web 历史会话** | 会话记录、模型上下文与上传图片保存在运行设备的本机 `data/` 下（`web_sessions.db` / `web_uploads/`）：刷新页面、重启服务、清理后台、保存配置都不丢；保留最近 50 个会话，支持切换 / 新建 / 删除；模型 / 人格 / 长期记忆仍是全局配置 |
 | 🧠 **本地 + 云端模型** | 本地 Ollama 主线 + 云端 OpenAI 兼容副线（可选），**不绑定具体型号、向上兼容**：本地参考 `qwen3.5:9b-32k`（Q4_K_M）在 RTX 4060 Laptop GPU（8GB 显存）实测稳定，更强的本地模型同样能跑；云端参考智谱 `glm-4-flash`（免费 token、支持 function calling）；聊天里 `/model` 列表 / 切换（切换前探测），**同一会话继续** |
 | 📊 **上下文预算** | 预算计入系统提示、工具 schema 与会话历史，超限按整轮裁剪；回复尾部 `📊 上下文 x% (used/win)`（`CC_SHOW_USAGE=0` 只关尾部回显，`/status` 仍显示最近数值）；窗口按模型档案可调（`/model ctx <窗口大小>`，不是锁死 32K）；可选自动滚动摘要（默认关）+ `/compact [重点]` 手动压缩当前会话（互补） |
@@ -141,8 +141,11 @@ cp ENV_SKELETON.txt .env
 
 > 入口鉴权由平台后台负责：企微在机器人管理页设置「可使用成员 / 可见范围」，飞书在开发者后台设置「可用范围」，Slack 由工作区成员与 App 访问权限控制。比特不再维护本地 userid / open_id 白名单。
 > 多平台配置（飞书 / Slack 等）与完整配置项见 `.env.example`。
+> Web 控制台同一时间只托管一个聊天平台：在「配置 → 聊天平台机器人（总开关）→ 当前启用的机器人平台」选择企业微信或飞书并保存；具体凭据分别在「企业微信机器人」「飞书机器人」「Slack 机器人」分组填写（飞书需填写机器人 Bot ID（App ID）/ App Secret，PC 运行 Web 控制台时需已安装 `lark-oapi`，Android 手机包已内置）。飞书后台需为应用开通「获取与发送单聊、群组消息」「以应用的身份发消息」；若开通「创建与更新卡片（cardkit:card:write）」会使用原生流式气泡，未开通时自动回退为普通消息卡片 PATCH 更新（仍回复在原消息下，不会变成独立消息）。保存后到「状态」页启动 / 停止对应机器人。
 >
-> 📱 **手机端后台运行提示（Android 壳）**：若在手机 App 内运行本机 Web 控制台并承担企业微信机器人，请在系统「应用耗电 / 省电管理 → 应用启动管理」中为 **比特 bit** 开启「允许后台活动」（建议同时开启「允许自启动」「允许关联启动」），并在最近任务列表里锁定比特，防止「一键清理」误杀；需要彻底结束时仍可在最近任务中手动划掉。未开启「允许后台活动」时，系统会在退到后台后冻结 App，表现为锁屏或切换应用后机器人停在「收到，处理中…」或不再回复，重新打开 App 即可恢复。
+> 📱 **手机端后台运行提示（Android 壳）**：若在手机 App 内运行本机 Web 控制台并承担企业微信 / 飞书机器人，请在系统「应用耗电 / 省电管理 → 应用启动管理」中为 **比特 bit** 开启「允许后台活动」（建议同时开启「允许自启动」「允许关联启动」），并在最近任务列表里锁定比特，防止「一键清理」误杀；需要彻底结束时仍可在最近任务中手动划掉。未开启「允许后台活动」时，系统会在退到后台后冻结 App，表现为锁屏或切换应用后机器人停在「收到，处理中…」或不再回复，重新打开 App 即可恢复。
+>
+> 🔄 **手机端检查更新（Android 壳）**：启动时后台读取固定版本清单（GitHub 主 / Gitee 镜像）并比较 `versionCode`；发现新版时在页面顶部显示提示条，点击即可用系统浏览器打开安装包下载链接（不自动下载、不自动安装；同签名覆盖安装会保留本机数据）。
 
 🤖 **不想手动敲命令？可以让编程 Agent 帮你部署**：把这份 README 交给 Claude Code / Codex / DSH 等编程 Agent，让它帮你检查环境、拉模型、填 `.env` 并启动服务；不想本地跑模型时，也可以只配云端 OpenAI 兼容 API（需支持 function calling）。
 
@@ -436,6 +439,11 @@ v2 新增的测试覆盖：上下文预算与滚动摘要、上下文回显开�
 - **v2.4.0**：新增视觉识图层（主模型可以是纯文本 LLM）：聊天发图后主模型调用 `look_at_image(path, question?)` 工具，由独立视觉后端返回文字观察再作答；支持本地 Ollama 视觉模型与 OpenAI 兼容云端视觉接口两套后端，聊天里 `/vision [local|cloud] [模型名]` 切换并落盘（`data/agent_vision.json` 单真源）；只读聊天图片收件目录（路径白名单）、观察按不可信数据处理；模型未看图就回复会强制重试（先反问「想看什么」视为合法）；视觉观察做退化输出检测（整串重复符号等判为异常），本地 Ollama 后端遇到退化自动卸载模型重试一次，仍失败如实报错；聊天临时图片（`wecom-inbox` + `feishu-inbox` 合计）默认最多保留最近 30 张，超出自动删最旧的（`CC_IMAGE_KEEP` 可调）。
 - **v2.5.0**：新增本机 Web 控制台（配置向导 / 气泡对话 / 状态 / 同进程企微桥启停，密钥只写不读）；设备控制（MQTT）默认关闭，旧配置按已填 MQTT 凭据自动迁移开启，提示词按实际启用能力拼装能力边界、不再提及未启用设备与工具；云端视觉使用独立 `CC_VISION_API_KEY`（不再自动沿用主云端 Key），手机端与云端主模型默认 `cloud`；企微 / 飞书 / Slack 入口鉴权交给平台后台的可见范围 / 可用范围，移除本地 userid / open_id / member ID 白名单（旧配置键忽略）。
 - **v2.6.0**：本机 Web 控制台新增历史会话持久化（会话记录 / 模型上下文 / 摘要 / 上传图片保存在运行设备本机 `data/web_sessions.db` 与 `data/web_uploads/`，保留最近 50 个会话，支持切换 / 新建 / 删除；刷新页面、重启服务、保存配置均保留当前会话，删除会话同步清理图片；仅作用于 Web，不改动平台桥会话）；新增 Web 图片发送（单张原图 + 可选文字，PNG / JPEG / GIF / WebP / BMP、单张 ≤20 MB，接入视觉识图 `look_at_image`；图片按会话归属并通过令牌保护读取）；README 补充手机端后台运行建议（在系统应用耗电 / 应用启动管理中开启「允许后台活动」并在最近任务列表锁定，防止一键清理误杀；需要彻底结束时仍可手动清掉）。
+- **v2.7.0**：Web 控制台支持托管飞书机器人：配置页新增「当前启用的机器人平台」（企业微信 / 飞书，同一时间只托管一个），选择后状态页按平台显示与启停；飞书长连接支持同进程停桥后干净断开并可重新启动；Web 聊天页切换或回复结束不再自动聚焦输入框（避免手机端自动弹出输入法）；Android 手机包内置 `lark-oapi` 依赖。修复「Web 配置里填了飞书凭据但机器人不在线（飞书后台事件报 app not online）」的问题——此前 Web 同进程桥固定只装配企业微信、飞书配置未被使用。
+- **v2.7.1**：Web 配置页把「聊天平台机器人」收敛为平台总开关（只选当前平台与自动启动），企业微信凭据独立成「企业微信机器人」分组，与飞书 / Slack 并列；飞书回复在缺少 `cardkit:card:write` 权限时自动回退为「原消息下回复 + 普通消息卡片 PATCH 更新」的流式气泡，普通文本降级也改为回复到触发消息下（不再另发独立消息）；Android 壳启动时把 `versionCode` 传给 Web 控制台，后台请求固定版本清单（GitHub 主 / Gitee 镜像），发现新版在页面顶部显示提示条，点击用系统浏览器打开安装包下载链接。
+- **v2.7.2**：配置页精简平台说明（移除多余的“无需填写用户 ID / open_id / member ID”文案）；企业微信 / 飞书机器人分组统一提供「机器人 Bot ID」入口（飞书沿用 App ID）；云端大模型「最大输出 token」补充一行说明（默认 1024）。
+- **v2.7.3**：配置页为企业微信 / 飞书 / Slack 三个机器人分组补齐「机器人显示名」入口（企业微信 `WECOM_BOT_NAME`；飞书新增 `FEISHU_BOT_NAME`、Slack 新增 `SLACK_BOT_NAME`，均默认「比特」）；Slack 分组移除多余的「机器人 Bot ID（App ID）」入口（仅保留机器人显示名、Bot Token、App Token）。Web 对话气泡支持 Markdown 与 KaTeX 数学公式渲染（仅作用于 Web 前端、本地离线加载：`markdown-it` + `KaTeX`，仅 assistant 普通回复渲染，用户消息 / 斜杠命令 / 错误保持纯文本；原始 HTML 转义、链接仅 http(s) 且用系统浏览器打开、远程图片不自动加载；KaTeX 仅在出现公式时懒加载）。
+- **v2.7.4**：修复含数学公式的长会话在 Web 对话页底部出现多余空白滚动的问题（KaTeX 的 MathML 隐藏层为绝对定位，原先逃出消息列表的滚动裁剪并撑高页面；为 `.katex` 设置 `position: relative` 约束在气泡内）。
 
 </details>
 

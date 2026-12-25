@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(
 
 import bridge  # noqa: E402
 from platforms.feishu.codec import strip_mentions  # noqa: E402
-from platforms.feishu.outbound import FEISHU_TOO_LONG  # noqa: E402
+from platforms.feishu.outbound import FEISHU_TOO_LONG, FeishuBubble  # noqa: E402
 
 FAIL = []
 
@@ -231,6 +231,91 @@ def test_deliver_fallback():
     sent.clear()
     b._deliver(Ok(), "oc_1", 2, "正常回答")
     check("气泡成功 ⇒ 不再另发", sent == [], repr(sent))
+
+
+def test_bubble_message_card_fallback():
+    print("\n== 飞书气泡：无 CardKit 权限时回退普通消息卡片（回复 + PATCH）==")
+    b, _ = mk_bridge()
+    calls = []
+
+    def fake_call(label, fn, tries=4):
+        calls.append(label)
+        if label == "建卡":
+            # 模拟自建应用没开通 cardkit:card:write
+            return {"sent": False, "errcode": 99991672,
+                    "errmsg": "Access denied. scope required: cardkit:card:write"}
+        if label.startswith("reply card"):
+            return {"sent": True, "errcode": 0, "errmsg": "",
+                    "raw": NS(data=NS(message_id="om_bubble_1"))}
+        if label.startswith("更新消息卡片"):
+            return {"sent": True, "errcode": 0, "errmsg": ""}
+        return {"sent": False, "errcode": 9999, "errmsg": "unexpected"}
+
+    b._feishu_call = fake_call
+    st = FeishuBubble(b, "om_user", "ou_1", 1)
+    r1 = st.send("收到，处理中…", finish=False)
+    check("CardKit 建卡失败后回退成功", r1.get("sent") is True
+          and st.mode == "message_card" and st.message_id_out == "om_bubble_1",
+          f"{r1} mode={st.mode} mid={st.message_id_out}")
+    check("先试 CardKit 再走普通消息卡片",
+          calls[:1] == ["建卡"] and any(c.startswith("reply card") for c in calls),
+          repr(calls))
+    r2 = st.send("最终回答正文", finish=True)
+    check("后续更新走 PATCH 消息卡片", r2.get("sent") is True
+          and any(c.startswith("更新消息卡片") for c in calls), repr(calls))
+    check("消息卡片 JSON 是共享卡片（update_multi=true）且不带 streaming_mode",
+          "\"update_multi\": true" in json.dumps(
+              st._card_payload("x", streaming=False), ensure_ascii=False)
+          and "streaming_mode" not in st._card_payload("x", streaming=False)["config"])
+
+    # 两条通道都明确失败 ⇒ dead，让内核走文本分片
+    b2, _ = mk_bridge()
+    b2._feishu_call = lambda label, fn, tries=4: {
+        "sent": False, "errcode": 99991672, "errmsg": "denied"}
+    st2 = FeishuBubble(b2, "om_user", "ou_1", 1)
+    rd = st2.send("收到", finish=False)
+    check("CardKit 与普通卡片都失败 ⇒ 标 dead 安全改道",
+          rd.get("dead") is True, repr(rd))
+
+
+def test_fallback_replies_in_thread():
+    print("\n== 飞书降级：气泡不可用时文本回复到触发消息下面（不是独立消息）==")
+    b, _ = mk_bridge()
+    replies, active = [], []
+
+    def fake_reply(mid, text):
+        replies.append((mid, text))
+        return {"sent": True, "errcode": 0, "errmsg": ""}
+
+    def fake_send_text(chatid, chat_type, text, wait=True):
+        active.append(text)
+        return {"sent": True, "errcode": 0, "errmsg": ""}
+
+    b._reply_text = fake_reply
+    b.send_text = fake_send_text
+
+    class Dead:
+        message_id = "om_orig"
+
+        def send(self, content, finish):
+            return {"sent": False, "errcode": None, "errmsg": "closed", "dead": True}
+
+    b._deliver(Dead(), "ou_1", 1, "正文")
+    check("气泡不可用 ⇒ 用 reply API 回复原消息",
+          len(replies) == 1 and replies[0] == ("om_orig", "正文") and active == [],
+          f"replies={replies} active={active}")
+
+    # 话题回复被平台明确拒绝 ⇒ 退回主动发送（不丢内容）
+    b2, _ = mk_bridge()
+    active2 = []
+    b2._reply_text = lambda mid, text: {
+        "sent": False, "errcode": 230011, "errmsg": "message recalled"}
+    b2.send_text = (lambda chatid, chat_type, text, wait=True:
+                    (active2.append(text) or
+                     {"sent": True, "errcode": 0, "errmsg": ""}))
+    b2.send_chunks("ou_1", 1, "hello", reply_to="om_orig")
+    check("话题回复明确失败 ⇒ 退回主动发送",
+          active2 == ["hello"], repr(active2))
 
 
 def test_card_callback():
@@ -481,12 +566,106 @@ def test_auth_policy():
           any("可用范围" in x for x in lines))
 
 
+def test_web_close_loop():
+    print("\n== Web 同进程停桥：主动断开长连接并取消循环任务 ==")
+    import asyncio
+    import threading
+    b, _ = mk_bridge()
+
+    class FakeWs:
+        def __init__(self):
+            self._auto_reconnect = True
+            self.disconnected = False
+
+        async def _disconnect(self):
+            self.disconnected = True
+
+    lp = asyncio.new_event_loop()
+    ready = threading.Event()
+
+    def _run():
+        asyncio.set_event_loop(lp)
+        ready.set()
+        lp.run_forever()
+
+    th = threading.Thread(target=_run, daemon=True)
+    th.start()
+    ready.wait(2.0)
+    b._feishu_loop = lp
+    b._feishu_loop_thread = th
+    b.feishu_ws = FakeWs()
+
+    async def _sleeper():
+        await asyncio.sleep(60)
+
+    fut = asyncio.run_coroutine_threadsafe(_sleeper(), lp)
+    time.sleep(0.05)
+    b.feishu_stop()
+    time.sleep(0.1)
+    check("停止时关闭了长连接", b.feishu_ws.disconnected is True)
+    check("停止时禁用了 SDK 自动重连", b.feishu_ws._auto_reconnect is False)
+    check("事件循环里的任务被取消", fut.done() and fut.cancelled())
+    lp.call_soon_threadsafe(lp.stop)
+    th.join(timeout=2.0)
+    lp.close()
+
+
+def test_event_dispatcher():
+    print("\n== 轻量事件分发（替代 lark EventDispatcherHandler）==")
+    from platforms.feishu.transport import _FeishuEventDispatcher
+    got = []
+
+    def on_msg(data):
+        ev = data.event
+        got.append(("msg", ev.message.chat_id, ev.message.content,
+                    ev.sender.sender_id.open_id, ev.message.mentions))
+
+    def on_card(data):
+        got.append(("card", data.event.action.value.get("key"),
+                    data.event.operator.open_id,
+                    data.event.context.open_chat_id))
+        return {"toast": "ok"}
+
+    h = (_FeishuEventDispatcher()
+         .register_p2_im_message_receive_v1(on_msg)
+         .register_p2_card_action_trigger(on_card)
+         .build())
+    msgs = [
+        {"schema": "2.0", "header": {"event_type": "im.message.receive_v1"},
+         "event": {"message": {"message_id": "om_1", "chat_id": "oc_1",
+                               "chat_type": "p2p", "message_type": "text",
+                               "content": "{\"text\":\"hi\"}",
+                               "mentions": [{"key": "@_user_1", "name": "B"}]},
+                   "sender": {"sender_type": "user",
+                              "sender_id": {"open_id": "ou_1"}}}},
+        {"schema": "2.0", "header": {"event_type": "card.action.trigger"},
+         "event": {"operator": {"open_id": "ou_2"}, "token": "tk",
+                   "action": {"value": {"key": "allow", "chatid": "ou_2"}},
+                   "context": {"open_chat_id": "oc_2",
+                               "open_message_id": "om_2"}}},
+    ]
+    for p in msgs:
+        h._do_without_validation(json.dumps(p).encode("utf-8"))
+    check("消息事件属性树可读（mention 也转成对象）",
+          got[0][0] == "msg" and got[0][1] == "oc_1"
+          and got[0][3] == "ou_1" and got[0][4][0].key == "@_user_1",
+          repr(got[0]))
+    check("卡片事件分发且回调返回值原样交回",
+          got[1] == ("card", "allow", "ou_2", "oc_2"), repr(got[1]))
+    # 未订阅事件忽略而不是抛异常
+    ignored = h._do_without_validation(json.dumps(
+        {"header": {"event_type": "im.chat.updated_v1"}, "event": {}}).encode())
+    check("未订阅事件返回 None", ignored is None)
+
+
 def main():
     test_strip_mentions()
     test_normalize()
     test_render()
     test_chunks()
     test_deliver_fallback()
+    test_bubble_message_card_fallback()
+    test_fallback_replies_in_thread()
     test_card_callback()
     test_approval_queue()
     test_approval_no_duplicate()
@@ -496,6 +675,8 @@ def main():
     test_threads()
     test_rate_limit()
     test_auth_policy()
+    test_web_close_loop()
+    test_event_dispatcher()
     print()
     if FAIL:
         print(f"❌ {len(FAIL)} 项未通过：" + ", ".join(FAIL))

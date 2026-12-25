@@ -24,6 +24,18 @@
     </nav>
   </header>
 
+  <div id="update-banner" class="update-banner" role="status" hidden>
+    <div class="update-main">
+      <strong id="update-title">发现新版本</strong>
+      <span id="update-notes" class="update-notes"></span>
+    </div>
+    <div class="update-actions">
+      <button class="btn primary small" id="btn-update-download" type="button">下载新版</button>
+      <button class="btn small" id="btn-update-mirror" type="button" hidden>Gitee 镜像</button>
+      <button class="btn ghost small" id="btn-update-dismiss" type="button">关闭</button>
+    </div>
+  </div>
+
   <main class="shell">
     <!-- 对话页 -->
     <section id="panel-chat" class="panel active" aria-label="对话">
@@ -117,6 +129,8 @@
   </div>
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <script src="/vendor/markdown-it.min.js" defer></script>
+  <script src="/markdown.js" defer></script>
   <script src="/app.js" defer></script>
 </body>
 </html>

@@ -21,10 +21,82 @@
    ⇒ 单实例锁是硬要求，不是可选优化。见 `app/bridge.py` 的互斥量名。
 """
 
+import asyncio
+import json
 import threading
 import time
 
 from common import BACKOFF_MAX, BACKOFF_START, knob, log
+
+
+def _wrap_attr(v):
+    if isinstance(v, dict):
+        return _AttrDict(v)
+    if isinstance(v, list):
+        return [_AttrDict(x) if isinstance(x, dict) else x for x in v]
+    return v
+
+
+class _AttrDict(object):
+    """JSON dict → 支持属性访问的对象树（只读，够 codec/卡片回调使用）。"""
+
+    __slots__ = ("_d",)
+
+    def __init__(self, d):
+        object.__setattr__(self, "_d", d)
+
+    def get(self, key, default=None):
+        d = object.__getattribute__(self, "_d")
+        if key not in d:
+            return default
+        return _wrap_attr(d[key])
+
+    def __getattr__(self, name):
+        if name.startswith("_"):
+            raise AttributeError(name)
+        d = object.__getattribute__(self, "_d")
+        if name not in d:
+            return None
+        return _wrap_attr(d[name])
+
+
+class _FeishuEventDispatcher(object):
+    """飞书长连接事件分发的最小实现（替代 lark_oapi.EventDispatcherHandler）。
+
+    为什么不直接用 lark 的：它的 `event/dispatcher_handler.py` 会 eager import
+    20 多个业务域的 processor/model；在手机上会再多拉几百个模块。我们只订阅
+    两种事件，直接按 `header.event_type` 分发即可，回调收到的对象仍是属性树
+    （codec/outbound 访问方式不变）。
+    """
+
+    def __init__(self):
+        self._handlers = {}
+
+    def register_p2_im_message_receive_v1(self, f):
+        self._handlers["im.message.receive_v1"] = f
+        return self
+
+    def register_p2_card_action_trigger(self, f):
+        self._handlers["card.action.trigger"] = f
+        self._handlers["p2.card.action.trigger"] = f
+        return self
+
+    def build(self):
+        return self
+
+    def _do_without_validation(self, payload):
+        try:
+            obj = json.loads(payload.decode("utf-8"))
+        except Exception as e:                 # noqa: BLE001
+            log.warning("[feishu] 事件解析失败：%s: %s", type(e).__name__, e)
+            return None
+        header = obj.get("header") if isinstance(obj, dict) else None
+        etype = (header or {}).get("event_type") or ""
+        fn = self._handlers.get(etype)
+        if fn is None:
+            log.info("[feishu] 忽略未订阅事件：%s", etype or "?")
+            return None
+        return fn(_AttrDict(obj))
 
 
 class FeishuTransportMixin:
@@ -48,7 +120,7 @@ class FeishuTransportMixin:
         我们外层的重连循环兜的是**建连阶段**的异常（凭据错、网络起不来）。
         """
         import lark_oapi as lark
-        handler = (lark.EventDispatcherHandler.builder("", "")
+        handler = (_FeishuEventDispatcher()
                    .register_p2_im_message_receive_v1(self._feishu_on_message)
                    .register_p2_card_action_trigger(self._feishu_on_card_action)
                    .build())
@@ -95,31 +167,113 @@ class FeishuTransportMixin:
             try:
                 log.info("[feishu] 建立长连接 …")
                 self.feishu_ws = self._feishu_build_ws()
+                self._feishu_prepare_loop()
+                if self.stop:
+                    break
                 # ⚠️ 阻塞调用：成功连上之后它就一直在等事件（SDK 内部自己重连）。
-                # 退出靠异常或进程结束 —— SDK **没有公开的 stop()**。
+                # Web 控制台同进程停桥时会由 `feishu_stop()` 主动断连并取消任务，
+                # 让 `start()` 抛 CancelledError 返回（SDK 没有公开的 stop()）。
                 self.feishu_ws.start()
-            except Exception as e:
-                log.warning("[feishu] 长连接异常：%s: %s", type(e).__name__, e)
+            except BaseException as e:             # noqa: BLE001
+                if isinstance(e, (KeyboardInterrupt, SystemExit)):
+                    raise
+                if self.stop:
+                    log.info("[feishu] 长连接已停止（%s）", type(e).__name__)
+                else:
+                    log.warning("[feishu] 长连接异常：%s: %s", type(e).__name__, e)
+            finally:
+                self._feishu_finish_loop()
             if self.stop:
                 break
             log.info("[feishu] %ss 后重连", self._backoff)
             time.sleep(self._backoff)
             self._backoff = min(self._backoff * 2, BACKOFF_MAX)
 
+    # -- 同进程可重启支持（Web 控制台停桥 / 切平台） --
+
+    def _feishu_prepare_loop(self):
+        """给本次长连接建一个独立 asyncio loop，替换 lark SDK 的模块级全局 loop。
+
+        为什么必须换：`lark_oapi.ws.client` 在 import 时建了一个模块级 `loop`，
+        `Client.start()` 一直 `run_until_complete(_select())` 阻塞在它上面；不换掉，
+        同进程里第二次建连 / 停桥后重启就会踩到上一条连接残留的任务。
+        """
+        import lark_oapi.ws.client as lw
+        lp = asyncio.new_event_loop()
+        asyncio.set_event_loop(lp)
+        lw.loop = lp
+        self._feishu_loop = lp
+        self._feishu_loop_thread = threading.current_thread()
+        log.info("[feishu] 长连接事件循环已就绪")
+
+    def _feishu_finish_loop(self):
+        """`start()` 返回/退出后清理本次事件循环。"""
+        lp = getattr(self, "_feishu_loop", None)
+        self._feishu_loop = None
+        self._feishu_loop_thread = None
+        if lp is None:
+            return
+        try:
+            if not lp.is_closed():
+                pending = [t for t in asyncio.all_tasks(lp) if not t.done()]
+                for t in pending:
+                    t.cancel()
+                if pending:
+                    lp.run_until_complete(asyncio.gather(*pending, return_exceptions=True))
+                lp.close()
+        except Exception as e:                     # noqa: BLE001
+            log.warning("[feishu] 清理事件循环异常：%s: %s", type(e).__name__, e)
+
+    def _feishu_request_close(self):
+        """从另一个线程主动断开长连接并取消事件循环里的任务。"""
+        ws = getattr(self, "feishu_ws", None)
+        lp = getattr(self, "_feishu_loop", None)
+        if ws is None or lp is None:
+            return
+        try:
+            if lp.is_closed() or not lp.is_running():
+                return
+
+            async def _close():
+                # 私有属性：SDK 没有公开的 close/stop；版本升级时若改名，
+                # 下方 try/except 会记日志，最坏退回“随进程退出”。
+                try:
+                    ws._auto_reconnect = False
+                except Exception:                  # noqa: BLE001
+                    pass
+                try:
+                    await ws._disconnect()
+                except Exception as e:             # noqa: BLE001
+                    log.warning("[feishu] 断开长连接异常：%s: %s",
+                                type(e).__name__, e)
+                cur = asyncio.current_task()
+                for t in asyncio.all_tasks():
+                    if t is not cur and not t.done():
+                        t.cancel()
+
+            if getattr(self, "_feishu_loop_thread", None) is threading.current_thread():
+                lp.create_task(_close())
+                return
+            asyncio.run_coroutine_threadsafe(_close(), lp).result(timeout=3.0)
+        except Exception as e:                     # noqa: BLE001
+            log.warning("[feishu] 主动断开长连接异常：%s: %s", type(e).__name__, e)
+
     def feishu_stop(self):
-        """优雅停止的边界，说实话：
+        """请求停止：旁路线程靠 `self.stop` 退出；长连接主动断开（同进程可重启）。
 
         · 我们的旁路线程（入站 / 回复 / 审批 / 看门狗）靠 `self.stop` 退出；
-        · **长连接本身没有公开的关闭接口**，靠进程退出把 socket 带走。
-          这不是"没做"，是 SDK 的接口就是这样 —— 写在这里免得下一个人去找。
+        · 长连接本身 SDK 没有公开的 `stop()`，这里在 Web 同进程场景下
+          主动 `_disconnect()` + 取消事件循环任务，让 `start()` 返回；
+          独立桥进程退出时同样适用。
         """
         self.stop = True
+        self._feishu_request_close()
         try:
             # 所有会话的任务都要停（2026-11-05 起不同会话可并行）
             self._kill_all()
         except Exception as e:
             log.warning("[feishu] 停止时杀进程失败：%s", e)
-        log.info("[feishu] 已请求停止（长连接随进程退出断开）")
+        log.info("[feishu] 已请求停止（长连接已主动断开）")
 
     def _feishu_watchdog_loop(self):
         """旁路线程死了就重启 —— 与企微那条同一个理由：

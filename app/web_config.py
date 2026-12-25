@@ -23,8 +23,9 @@ from core.agent_vision import default_vision_provider
 from core.harness_edge import device_control_enabled
 
 # ---------------- Schema ----------------
-# 第一版 Web 向导：云端大模型（必填）+ 企业微信机器人（可选）直接展示；
-# 其余项折叠在「高级设置」里，保持小白用户看到的首屏简单。
+# 第一版 Web 向导：云端大模型（必填）+「聊天平台机器人」总开关（可选）直接展示；
+# 各平台具体凭据（企业微信 / 飞书 / Slack）折叠在「高级设置」里各自成组，
+# 保持小白用户看到的首屏简单，也避免某平台的凭据混进总开关。
 SCHEMA = [
     {
         "id": "llm",
@@ -62,29 +63,24 @@ SCHEMA = [
             {
                 "key": "CC_CLOUD_NUM_PREDICT", "label": "最大输出 token", "type": "number",
                 "default": "1024",
+                "help": "单次回复最多生成的 token 数；默认 1024 一般够用，需要更长回答时可调大。",
             },
         ],
     },
     {
-        "id": "wecom",
-        "title": "企业微信机器人（可选）",
-        "desc": "填好后可在下方「状态」页启动/停止企微机器人；它和网页对话共用同一个比特核心。谁可以使用由企微后台的「可使用成员 / 可见范围」控制，这里无需填写 userid。",
+        "id": "platform",
+        "title": "聊天平台机器人（总开关）",
+        "desc": "Web 控制台同一时间只托管一个聊天平台（企业微信 / 飞书）。这里只做平台选择：选好后，到下方「企业微信机器人」或「飞书机器人」分组填写对应凭据；填好可在「状态」页启动/停止机器人。它和网页对话共用同一个比特核心；谁可以使用由各平台后台的「可用范围」控制。",
         "collapsed": False,
         "fields": [
             {
-                "key": "WECOM_BOT_ID", "label": "机器人 Bot ID", "type": "text",
-                "placeholder": "企微智能机器人管理页里的 bot id",
+                "key": "PLATFORM", "label": "当前启用的机器人平台", "type": "select",
+                "default": "wecom",
+                "options": [["wecom", "企业微信机器人"], ["feishu", "飞书机器人"]],
+                "help": "切换平台后保存配置：正在运行的旧平台桥会停止，新平台凭据齐全时会自动启动。",
             },
             {
-                "key": "WECOM_BOT_SECRET", "label": "机器人 Secret", "type": "secret",
-                "placeholder": "机器人密钥",
-            },
-            {
-                "key": "WECOM_BOT_NAME", "label": "机器人显示名", "type": "text",
-                "default": "比特",
-            },
-            {
-                "key": "CC_WEB_AUTOSTART_BRIDGE", "label": "打开 Web 控制台时自动启动企微机器人",
+                "key": "CC_WEB_AUTOSTART_BRIDGE", "label": "打开 Web 控制台时自动启动机器人",
                 "type": "bool", "default": "0",
                 "help": "默认关闭；确认不会和另一套桥重复连接同一个机器人后再开启。",
             },
@@ -131,21 +127,46 @@ SCHEMA = [
         ],
     },
     {
-        "id": "feishu",
-        "title": "飞书机器人",
-        "desc": "谁可以使用由飞书开发者后台的「可用范围」控制，这里无需填写 open_id。",
+        "id": "wecom",
+        "title": "企业微信机器人",
+        "desc": "先在「聊天平台机器人」里把当前平台选为「企业微信机器人」，这里填写企业微信智能机器人的 Bot ID / Secret。谁可以使用由企业微信后台的「可使用成员 / 可见范围」控制。",
         "collapsed": True,
         "fields": [
-            {"key": "FEISHU_APP_ID", "label": "App ID", "type": "text"},
+            {
+                "key": "WECOM_BOT_ID", "label": "机器人 Bot ID", "type": "text",
+                "placeholder": "企微智能机器人管理页里的 bot id",
+            },
+            {
+                "key": "WECOM_BOT_SECRET", "label": "机器人 Secret", "type": "secret",
+                "placeholder": "机器人密钥",
+            },
+            {
+                "key": "WECOM_BOT_NAME", "label": "机器人显示名", "type": "text",
+                "default": "比特",
+            },
+        ],
+    },
+    {
+        "id": "feishu",
+        "title": "飞书机器人",
+        "desc": "先在「聊天平台机器人」里把当前平台选为「飞书机器人」，这里填写飞书开放平台的机器人 Bot ID（App ID）/ App Secret。飞书开发者后台需要为应用开通「获取与发送单聊、群组消息」「以应用的身份发消息」；若想用原生流式回复气泡，再开通「创建与更新卡片（cardkit:card:write）」（未开通时会自动改用普通消息卡片更新，仍保留话题内回复）。谁可以使用由飞书开发者后台的「可用范围」控制。",
+        "collapsed": True,
+        "fields": [
+            {"key": "FEISHU_APP_ID", "label": "机器人 Bot ID（App ID）", "type": "text",
+             "placeholder": "cli_…（飞书开放平台 App ID）"},
             {"key": "FEISHU_APP_SECRET", "label": "App Secret", "type": "secret"},
+            {"key": "FEISHU_BOT_NAME", "label": "机器人显示名", "type": "text",
+             "default": "比特"},
         ],
     },
     {
         "id": "slack",
         "title": "Slack 机器人",
-        "desc": "谁可以使用由 Slack 工作区成员与 App 访问权限控制，这里无需填写 member ID。",
+        "desc": "谁可以使用由 Slack 工作区成员与 App 访问权限控制。",
         "collapsed": True,
         "fields": [
+            {"key": "SLACK_BOT_NAME", "label": "机器人显示名", "type": "text",
+             "default": "比特"},
             {"key": "SLACK_BOT_TOKEN", "label": "Bot Token（xoxb-）", "type": "secret"},
             {"key": "SLACK_APP_TOKEN", "label": "App Token（xapp-）", "type": "secret"},
         ],
@@ -279,9 +300,6 @@ def _new_env_text(updates):
         "# 比特 Agent · Web 控制台生成",
         "# 可以继续手工编辑；密钥只保存在本机，不要提交到版本库。",
         "# ============================================================",
-        "",
-        "# 平台（Web 控制台当前托管企业微信机器人）",
-        "PLATFORM=wecom",
         "",
     ]
     written = set()
@@ -584,6 +602,21 @@ def normalize_values(raw, current_env, root=None, env_path=None):
             errors.append("已填写企业微信配置，但缺少机器人 Bot ID")
         if not (merged.get("WECOM_BOT_SECRET") or "").strip():
             errors.append("已填写企业微信配置，但缺少机器人 Secret")
+
+    # 飞书：要么整段留空，要么 App ID / App Secret 填齐（同企微口径）。
+    feishu_keys = ("FEISHU_APP_ID", "FEISHU_APP_SECRET")
+    feishu_any = any(bool((merged.get(k) or "").strip()) for k in feishu_keys)
+    if feishu_any:
+        if not (merged.get("FEISHU_APP_ID") or "").strip():
+            errors.append("已填写飞书配置，但缺少 App ID")
+        if not (merged.get("FEISHU_APP_SECRET") or "").strip():
+            errors.append("已填写飞书配置，但缺少 App Secret")
+
+    platform = (merged.get("PLATFORM") or "wecom").strip().lower()
+    if platform not in ("wecom", "feishu"):
+        errors.append("聊天平台只能是 wecom（企业微信）或 feishu（飞书）")
+    elif platform == "feishu" and not feishu_any:
+        errors.append("已选择飞书平台，请填写飞书 App ID 和 App Secret")
 
     if "CC_IMAGE_KEEP" in updates:
         try:

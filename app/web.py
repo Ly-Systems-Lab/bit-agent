@@ -8,8 +8,8 @@
   · 给手机 / 小白用户一个网页：固定配置向导（`.env` 白名单字段）+ 气泡对话页
     （流式工具进度）+ 状态页；
   · 默认只监听 127.0.0.1，API 用启动时生成的随机令牌 + 同源校验保护；
-  · 可在 PC 上托管企业微信机器人（同进程线程、共享 EdgeApp），也可由
-    Android 薄壳 + proot 运行时承载。
+  · 可在 PC / Android 薄壳上托管聊天平台机器人（企业微信 / 飞书，同进程线程、
+    共享 EdgeApp；同一时间只托管一个平台，由配置页 PLATFORM 选择）。
 
 用法：
     python -X utf8 app/web.py                 # http://127.0.0.1:8787
@@ -48,13 +48,16 @@ from core.agent_vision import (
 )
 from core.edge_app import build_edge_agent
 from core.harness_edge import format_compact_result
-from web_bridge import BridgeError, WeComBridgeHost
+from web_bridge import (
+    BridgeError, WeComBridgeHost, platform_from_env, platform_label,
+)
 from web_config import (
     ConfigError, config_view as _config_view, load_env_file, make_getters,
     save_config as _save_config_file, _atomic_write_bytes,
     sync_model_store, sync_vision_store, validate_and_prepare,
 )
 from web_sessions import MAX_SESSIONS, WebSessionStore, new_session_id
+from update_check import check_for_update
 
 import common as _common
 
@@ -72,7 +75,28 @@ STATIC_FILES = {
     "/app.js": ("app.js", "application/javascript; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
     "/assets/tx.png": ("assets/tx.png", "image/png"),
+    "/markdown.js": ("markdown.js", "application/javascript; charset=utf-8"),
+    "/vendor/markdown-it.min.js": (
+        "vendor/markdown-it.min.js",
+        "application/javascript; charset=utf-8"),
+    "/vendor/katex/katex.min.js": (
+        "vendor/katex/katex.min.js",
+        "application/javascript; charset=utf-8"),
+    "/vendor/katex/katex.min.css": (
+        "vendor/katex/katex.min.css", "text/css; charset=utf-8"),
 }
+_KATEX_FONT_NAMES = (
+    "KaTeX_AMS-Regular", "KaTeX_Caligraphic-Bold", "KaTeX_Caligraphic-Regular",
+    "KaTeX_Fraktur-Bold", "KaTeX_Fraktur-Regular", "KaTeX_Main-Bold",
+    "KaTeX_Main-BoldItalic", "KaTeX_Main-Italic", "KaTeX_Main-Regular",
+    "KaTeX_Math-BoldItalic", "KaTeX_Math-Italic", "KaTeX_SansSerif-Bold",
+    "KaTeX_SansSerif-Italic", "KaTeX_SansSerif-Regular",
+    "KaTeX_Script-Regular", "KaTeX_Size1-Regular", "KaTeX_Size2-Regular",
+    "KaTeX_Size3-Regular", "KaTeX_Size4-Regular", "KaTeX_Typewriter-Regular",
+)
+for _font_name in _KATEX_FONT_NAMES:
+    _font_rel = f"vendor/katex/fonts/{_font_name}.woff2"
+    STATIC_FILES[f"/{_font_rel}"] = (_font_rel, "font/woff2")
 
 
 def _active_tools(edge):
@@ -224,7 +248,7 @@ class WebRuntime:
 
         auto = (auto_start_bridge if auto_start_bridge is not None
                 else self._get_bool(self._env, "CC_WEB_AUTOSTART_BRIDGE", False))
-        if auto and self._has_wecom_creds(self._env):
+        if auto and self._has_bridge_creds(self._env):
             self._try_autostart_bridge()
 
     # ---------------- 装配 / 配置 ----------------
@@ -242,7 +266,14 @@ class WebRuntime:
         return gb(key, default)
 
     @staticmethod
-    def _has_wecom_creds(env):
+    def _has_bridge_creds(env):
+        platform = platform_from_env(env)
+        if platform == "feishu":
+            return bool((env.get("FEISHU_APP_ID") or "").strip()
+                        and (env.get("FEISHU_APP_SECRET") or "").strip())
+        if platform == "slack":
+            return bool((env.get("SLACK_BOT_TOKEN") or "").strip()
+                        and (env.get("SLACK_APP_TOKEN") or "").strip())
         return bool((env.get("WECOM_BOT_ID") or "").strip()
                     and (env.get("WECOM_BOT_SECRET") or "").strip())
 
@@ -496,16 +527,17 @@ class WebRuntime:
                 self._note("配置已保存并生效（当前会话与历史已保留）")
                 restarted = False
                 auto = self._get_bool(self._env, "CC_WEB_AUTOSTART_BRIDGE", False)
-                if (was_running or auto) and self._has_wecom_creds(self._env):
+                label = platform_label(platform_from_env(self._env))
+                if (was_running or auto) and self._has_bridge_creds(self._env):
                     try:
                         self._bridge.start()
                         restarted = True
                     except BridgeError as e:
-                        self._note(f"配置已保存，但企业微信机器人启动失败：{e}")
+                        self._note(f"配置已保存，但{label}启动失败：{e}")
                 result = {
                     "ok": True,
                     "message": "配置已保存并生效（当前会话与历史已保留）" +
-                               ("；企业微信机器人已重新启动" if restarted else ""),
+                               (f"；{label}已重新启动" if restarted else ""),
                     "restarted_bridge": restarted,
                 }
             finally:
@@ -540,23 +572,26 @@ class WebRuntime:
     def start_bridge(self):
         try:
             st = self._bridge.start()
-            self._note("企业微信机器人已启动")
+            label = (st or {}).get("platform_label") or "机器人"
+            self._note(f"{label}已启动")
             return st
         except BridgeError as e:
-            self._note(f"企业微信机器人启动失败：{e}")
+            self._note(f"机器人启动失败：{e}")
             raise
 
     def stop_bridge(self):
         st = self._bridge.stop()
-        self._note("企业微信机器人已停止")
+        label = (st or {}).get("platform_label") or "机器人"
+        self._note(f"{label}已停止")
         return st
 
     def _try_autostart_bridge(self):
         try:
-            self._bridge.start()
-            self._note("已按配置自动启动企业微信机器人")
+            st = self._bridge.start()
+            label = (st or {}).get("platform_label") or "机器人"
+            self._note(f"已按配置自动启动{label}")
         except BridgeError as e:
-            self._note(f"自动启动企业微信机器人失败：{e}")
+            self._note(f"自动启动机器人失败：{e}")
 
     def shutdown(self):
         try:
@@ -648,7 +683,7 @@ class WebRuntime:
             vision_line = "视觉识图：未启用"
         tools = _active_tools(e)
         b = self._bridge.status()
-        bridge_line = f"平台桥：企业微信 · {b.get('state')}"
+        bridge_line = f"平台桥：{b.get('platform_label') or '机器人'} · {b.get('state')}"
         if b.get("detail"):
             bridge_line += f"（{b.get('detail')}）"
         return "\n".join([
@@ -777,7 +812,7 @@ class WebRuntime:
 
     def _persist_turn(self, sid, user_entry, assistant_text,
                       assistant_ok=True, assistant_stopped=False,
-                      save_context=True):
+                      save_context=True, assistant_kind=""):
         """把一轮对话写入本地会话库（顺带更新模型上下文快照）。"""
         if not sid:
             return
@@ -787,6 +822,8 @@ class WebRuntime:
             assistant = {"role": "assistant", "text": str(assistant_text or "")}
             if assistant_ok is False:
                 assistant["kind"] = "error"
+            elif assistant_kind:
+                assistant["kind"] = str(assistant_kind)
             if assistant_stopped:
                 assistant["stopped"] = True
             title_hint = (user_entry.get("text") or "").strip()
@@ -830,9 +867,11 @@ class WebRuntime:
                 if changed:
                     if self._sessions.has_session(before):
                         self._persist_turn(before, ent, out, assistant_ok=ok,
-                                           save_context=False)
+                                           save_context=False,
+                                           assistant_kind="command")
                 else:
-                    self._persist_turn(before, ent, out, assistant_ok=ok)
+                    self._persist_turn(before, ent, out, assistant_ok=ok,
+                                       assistant_kind="command")
             yield {"type": "command", "text": out}
             done = {"type": "done", "ok": bool(ok), "text": out,
                     "kind": "command"}
@@ -1087,6 +1126,12 @@ def _make_handler():
                     return
                 if path == "/api/config":
                     self._send_json(200, self.server.runtime.config_view())
+                    return
+                if path == "/api/update":
+                    qs = urllib.parse.parse_qs(
+                        urllib.parse.urlsplit(self.path).query)
+                    vc = (qs.get("version_code") or [""])[0]
+                    self._send_json(200, check_for_update(vc))
                     return
                 if path == "/api/sessions":
                     self._send_json(200, self.server.runtime.sessions_payload())
