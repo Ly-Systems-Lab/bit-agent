@@ -665,7 +665,7 @@ def main():
             # Ollama 的工具集固定（device_control + remember + web_search/web_fetch + ragbox_*），没有 shell/文件工具。
             # 这里**不造** shim：造了也没人继承，日志却说"闸门已挂上" = 假安全感。
             if harness in ("ollama", "openai"):
-                log.info("[gate] CC_HARNESS=%s：比特 Agent 工具集固定（仅设备控制/长期记忆/联网搜索/外置记忆），"
+                log.info("[gate] CC_HARNESS=%s：AO Agent 工具集固定（仅设备控制/长期记忆/联网搜索/外置记忆），"
                          "不挂 shim、无审批闸门", harness)
             else:
                 log.info("[gate] CC_HARNESS=%s：执行面拦截走 permission 规则，不挂 shim",
@@ -717,7 +717,7 @@ def main():
     # —— 文件不存在时用它的值初始化，文件坏了时退到它（两个文件不会一起坏）。
     # `model_fn` 让 Runner **每条消息**现读一次，这就是热切换的全部机制。
     if harness in ("ollama", "openai"):
-        # 比特 Agent 的模型由自己的模型档案（`data/agent_models.json`）决定；
+        # AO Agent 的模型由自己的模型档案（`data/agent_models.json`）决定；
         # 控制面的 ModelStore / ModelProfiles（Claude/OpenCode 用）不建 ——
         # 它们启动时会打与本地/云端 AI 无关的 "model.json 不存在 / CC_MODEL" ERROR 噪声。
         model_store = None
@@ -775,7 +775,7 @@ def main():
             cwd=cc_cwd,
         )
     elif harness in ("ollama", "openai"):
-        # 比特 Agent：本地（ollama）为主、云端（openai 兼容）为副；模型档案是单真源
+        # AO Agent：本地（ollama）为主、云端（openai 兼容）为副；模型档案是单真源
         # （`data/agent_models.json`，缺省由 .env 的 CC_OLLAMA_* / CC_CLOUD_* 生成）。
         # 档案可以在运行时用 `/model` 切换（下一条消息起生效，同一会话继续）。
         # 与轻量 CLI（app/cli.py）共用同一套装配 —— 见 core/edge_app.py。
@@ -788,7 +788,7 @@ def main():
         ragbox_service = edge.ragbox_service
         runner = edge.runner
         _cur = model_manager.current()
-        log.info("[model] 比特 Agent 当前档案=%s（%s · %s · 窗口 %s）",
+        log.info("[model] AO Agent 当前档案=%s（%s · %s · 窗口 %s）",
                  _cur.id, _cur.harness, _cur.model or "(未配置)", _cur.num_ctx)
         log.info("[persona] 当前人格=%s（%s）",
                  persona_manager.current_id(), persona_manager.current_label())
@@ -875,9 +875,9 @@ def main():
             log.info("[approval] OpenCode harness：审批走 permission 事件，"
                      "跳过 Claude hook 自检")
         elif getattr(runner, "family", "") == "edge":
-            # 比特 Agent（本地/云端 AI）的工具集固定（device_control + remember + 联网搜索 + 外置记忆），没有审批闸门。
+            # AO Agent（本地/云端 AI）的工具集固定（device_control + remember + 联网搜索 + 外置记忆），没有审批闸门。
             # 不拒启 —— 但必须说清楚：设了 CC_APPROVAL=1 也**不会弹任何卡**。
-            log.warning("[approval] 比特 Agent（本地/云端 AI）harness 没有审批闸门"
+            log.warning("[approval] AO Agent（本地/云端 AI）harness 没有审批闸门"
                         "（工具集固定：仅设备控制/长期记忆/联网搜索/外置记忆）⇒ CC_APPROVAL=1 不会弹卡；"
                         "需要审批请换 claude / opencode harness")
         else:

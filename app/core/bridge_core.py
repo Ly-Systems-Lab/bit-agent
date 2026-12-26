@@ -2065,7 +2065,7 @@ class CoreMixin:
 
 
     def _model_command(self, arg, userid):
-        # 比特 Agent（本地/云端 AI）：`/model` 是 Agent 层原生能力（模型档案），
+        # AO Agent（本地/云端 AI）：`/model` 是 Agent 层原生能力（模型档案），
         # 控制面这里只做转发 —— 同一套命令处理函数将来也给轻量 CLI 用。
         runner = getattr(self, "runner", None)
         mm = getattr(runner, "model_manager", None) if runner is not None else None
@@ -2173,14 +2173,14 @@ class CoreMixin:
         return "\n".join(lines)
 
 
-    # -- /persona：比特 Agent 人格层（Agent 层单真源 data/persona.json）--
+    # -- /persona：AO Agent 人格层（Agent 层单真源 data/persona.json）--
 
     def _persona_command(self, arg, userid):
         """`/persona` 是 Agent 层原生能力（与 `/model` 同理，控制面只转发）。"""
         runner = getattr(self, "runner", None)
         pm = getattr(runner, "persona_manager", None) if runner is not None else None
         if pm is None:
-            return ("当前 harness 没有启用比特 Agent 人格层"
+            return ("当前 harness 没有启用 AO Agent 人格层"
                     "（仅 ollama / openai harness 支持；Claude / OpenCode 的人格由它们"
                     "自己的配置决定）。")
         try:
@@ -2190,14 +2190,14 @@ class CoreMixin:
             return f"⚠️ 处理 `/persona` 时出错：{type(e).__name__}: {e}"
 
 
-    # -- /memory：比特 Agent 长期记忆层（Agent 层单真源 data/memory.json）--
+    # -- /memory：AO Agent 长期记忆层（Agent 层单真源 data/memory.json）--
 
     def _memory_command(self, arg, userid):
         """`/memory` 是 Agent 层原生能力（与 `/persona` 同理，控制面只转发）。"""
         runner = getattr(self, "runner", None)
         mm = getattr(runner, "memory_manager", None) if runner is not None else None
         if mm is None:
-            return ("当前 harness 没有启用比特 Agent 长期记忆层"
+            return ("当前 harness 没有启用 AO Agent 长期记忆层"
                     "（仅 ollama / openai harness 支持；Claude / OpenCode 的长期记忆由"
                     "它们自己的配置决定）。")
         try:
@@ -2207,15 +2207,15 @@ class CoreMixin:
             return f"⚠️ 处理 `/memory` 时出错：{type(e).__name__}: {e}"
 
 
-    # -- /vision：比特 Agent 视觉识图层（Agent 层单真源 data/agent_vision.json）--
+    # -- /vision：AO Agent 视觉识图层（Agent 层单真源 data/agent_vision.json）--
 
     def _vision_command(self, arg, userid):
         """`/vision` 是 Agent 层原生能力（与 `/persona` 同理，控制面只转发）。"""
         runner = getattr(self, "runner", None)
         vm = getattr(runner, "vision_service", None) if runner is not None else None
         if vm is None:
-            return ("当前 harness 没有启用比特 Agent 视觉识图层"
-                    "（仅比特 Agent 的本地 / 云端 harness 支持；Claude / OpenCode 的"
+            return ("当前 harness 没有启用 AO Agent 视觉识图层"
+                    "（仅 AO Agent 的本地 / 云端 harness 支持；Claude / OpenCode 的"
                     "读图由它们自己的工具负责）。")
         try:
             return vm.command(arg, actor=userid)
@@ -2223,7 +2223,7 @@ class CoreMixin:
             log.exception("[vision] /vision 处理失败")
             return f"⚠️ 处理 `/vision` 时出错：{type(e).__name__}: {e}"
 
-    # -- /compact：比特 Agent 手动压缩当前会话上下文（Agent 层原生能力）--
+    # -- /compact：AO Agent 手动压缩当前会话上下文（Agent 层原生能力）--
 
     def _compact_async(self, arg, chatid, chat_type, userid, response_url):
         """在旁路线程里执行 `/compact`（要调一次模型，不能堵回调读线程）。"""
@@ -2231,7 +2231,7 @@ class CoreMixin:
         if runner is None or not hasattr(runner, "compact"):
             self.plat_reply(
                 response_url,
-                "当前 harness 不支持 `/compact`（仅比特 Agent 的本地 / 云端 harness 支持）。")
+                "当前 harness 不支持 `/compact`（仅 AO Agent 的本地 / 云端 harness 支持）。")
             return
         slot_key = (chatid, chat_type)
         with self._job_lock:
@@ -3509,7 +3509,7 @@ class CoreMixin:
         return self._image_file_prompt(path, total, ext, caption), ""
 
     def _vision_tool_enabled(self):
-        """当前 Runner 是否带比特 Agent 视觉识图工具（look_at_image）。"""
+        """当前 Runner 是否带 AO Agent 视觉识图工具（look_at_image）。"""
         r = getattr(self, "runner", None)
         return getattr(r, "vision_service", None) is not None
 
@@ -4000,22 +4000,22 @@ class CoreMixin:
             self._model_async(text.strip()[len("/model"):].strip(),
                               chatid, chat_type, userid, response_url)
             return
-        # `/persona`：比特 Agent 人格层（Agent 层原生能力，控制面只转发）。
+        # `/persona`：AO Agent 人格层（Agent 层原生能力，控制面只转发）。
         if (lowered == "/persona" or lowered.startswith("/persona ")
                 or lowered.startswith("/persona\t")):
             self.plat_reply(response_url,
                             self._persona_command(
                                 text.strip()[len("/persona"):].strip(), userid))
             return
-        # `/memory`：比特 Agent 长期记忆层（Agent 层原生能力，控制面只转发）。
+        # `/memory`：AO Agent 长期记忆层（Agent 层原生能力，控制面只转发）。
         if (lowered == "/memory" or lowered.startswith("/memory ")
                 or lowered.startswith("/memory\t")):
             self.plat_reply(response_url,
                             self._memory_command(
                                 text.strip()[len("/memory"):].strip(), userid))
             return
-        # `/vision`：比特 Agent 视觉识图层（Agent 层原生能力，控制面只转发）。
-        # 只在带 vision_service 的 harness（比特 Agent）上拦截，其他 harness 保持原行为。
+        # `/vision`：AO Agent 视觉识图层（Agent 层原生能力，控制面只转发）。
+        # 只在带 vision_service 的 harness（AO Agent）上拦截，其他 harness 保持原行为。
         if (lowered == "/vision" or lowered.startswith("/vision ")
                 or lowered.startswith("/vision\t")):
             _rv = getattr(self, "runner", None)
@@ -4025,7 +4025,7 @@ class CoreMixin:
                                     text.strip()[len("/vision"):].strip(),
                                     userid))
                 return
-        # `/compact`：比特 Agent 手动压缩当前会话上下文（Agent 层原生能力）。
+        # `/compact`：AO Agent 手动压缩当前会话上下文（Agent 层原生能力）。
         # 只在支持 compact 的 harness 上拦截；Claude / OpenCode 等保持原行为。
         if (lowered == "/compact" or lowered.startswith("/compact ")
                 or lowered.startswith("/compact\t")):

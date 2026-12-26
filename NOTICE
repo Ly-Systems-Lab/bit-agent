@@ -1,10 +1,10 @@
-bit-agent
+ao-agent
 Copyright 2026 Ly-Systems-Lab
 
 Based on Agent-Ops-Nexus (formerly Agent-Ops-WeCom-Bridge) v2.2.0 by Ly-Systems-Lab
 — https://github.com/Ly-Systems-Lab/Agent-Ops-Nexus
 
-This repository adds the bit edge Agent on top of that snapshot:
+This repository adds the AO Agent (比特 BiTe) edge Agent on top of that snapshot:
   - app/core/harness_edge.py, harness_ollama.py, harness_openai.py (local Ollama + OpenAI-compatible edge Agent)
   - app/core/context_budget.py, agent_models.py, agent_persona.py, agent_memory.py, web_search.py, agent_runner.py, edge_app.py
   - app/cli.py (lightweight terminal CLI)

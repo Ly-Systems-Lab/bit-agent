@@ -1052,8 +1052,8 @@ def test_http():
               and "Copyright 2026" not in chat_panel)
         check("配置页与状态页保留项目源与署名",
               all("site-footer" in p
-                  and "github.com/Ly-Systems-Lab/bit-agent" in p
-                  and "gitee.com/LY115LY/bit-agent" in p
+                  and "github.com/Ly-Systems-Lab/ao-agent" in p
+                  and "gitee.com/LY115LY/ao-agent" in p
                   for p in (config_panel, status_panel)))
         code, raw, hs = _http(port, "GET", "/markdown.js")
         check("GET /markdown.js 200",
@@ -1078,8 +1078,8 @@ def test_http():
               and hs.get("Content-Type", "") == "font/woff2")
         check("页面含头像与署名链接",
               "/assets/tx.png" in page
-              and "github.com/Ly-Systems-Lab/bit-agent" in page
-              and "gitee.com/LY115LY/bit-agent" in page
+              and "github.com/Ly-Systems-Lab/ao-agent" in page
+              and "gitee.com/LY115LY/ao-agent" in page
               and "Ly-Systems-Lab" in page)
         code, raw, hs = _http(port, "GET", "/assets/tx.png")
         check("GET /assets/tx.png 200 且是干净 PNG",
@@ -1088,8 +1088,8 @@ def test_http():
               and b"Exif\x00\x00" not in raw and b"ICC_PROFILE" not in raw)
         check("Web 启动署名常量含版权与双仓链接",
               "Copyright 2026 Ly-Systems-Lab" in web.ATTRIBUTION_LINE
-              and "github.com/Ly-Systems-Lab/bit-agent" in web.ATTRIBUTION_LINE
-              and "gitee.com/LY115LY/bit-agent" in web.ATTRIBUTION_LINE)
+              and "github.com/Ly-Systems-Lab/ao-agent" in web.ATTRIBUTION_LINE
+              and "gitee.com/LY115LY/ao-agent" in web.ATTRIBUTION_LINE)
 
         code, raw, _ = _http(port, "GET", "/api/status")
         check("API 无令牌 401", code == 401)

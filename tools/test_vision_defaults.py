@@ -211,7 +211,7 @@ def main():
                   and "本地运行的轻量" not in prompt
                   and "模型可切换本地或云端" not in prompt)
             check(f"人格 {pid} 使用比特星球身份",
-                  "比特（bit）" in prompt and "比特星球" in prompt)
+                  "比特（BiTe）" in prompt and "比特星球" in prompt)
     finally:
         if old_android is not None:
             os.environ["BIT_ANDROID"] = old_android

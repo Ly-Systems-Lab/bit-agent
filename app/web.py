@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""比特 Agent Web 控制台（v2 的第三种薄入口 —— 阶段 0）。
+"""AO Agent Web 控制台（v2 的第三种薄入口 —— 阶段 0）。
 
 定位：
   · 与 `app/cli.py`（终端）和 `app/bridge.py`（聊天平台）并列，共用
@@ -65,10 +65,10 @@ WEB_PORT_DEFAULT = 8787
 WEB_MAX_BODY = 2 * 1024 * 1024
 WEB_IMAGE_MAX_BYTES = VISION_MAX_BYTES
 
-PROJECT_GITHUB = "https://github.com/Ly-Systems-Lab/bit-agent"
-PROJECT_GITEE = "https://gitee.com/LY115LY/bit-agent"
+PROJECT_GITHUB = "https://github.com/Ly-Systems-Lab/ao-agent"
+PROJECT_GITEE = "https://gitee.com/LY115LY/ao-agent"
 ATTRIBUTION_LINE = (
-    "bit-agent · Copyright 2026 Ly-Systems-Lab · "
+    "AO Agent · 比特 BiTe · Copyright 2026 Ly-Systems-Lab · "
     f"GitHub {PROJECT_GITHUB} · Gitee {PROJECT_GITEE}"
 )
 STATIC_FILES = {
@@ -730,7 +730,7 @@ class WebRuntime:
                 arg = text[len("/persona"):].strip()
                 pm = self._edge.persona_manager
                 if pm is None:
-                    return "当前没有启用比特 Agent 人格层。", False
+                    return "当前没有启用 AO Agent 人格层。", False
                 try:
                     return pm.command(arg, actor="web"), True
                 except Exception as e:             # noqa: BLE001
@@ -740,7 +740,7 @@ class WebRuntime:
                 arg = text[len("/memory"):].strip()
                 mm = self._edge.memory_manager
                 if mm is None:
-                    return "当前没有启用比特 Agent 长期记忆层。", False
+                    return "当前没有启用 AO Agent 长期记忆层。", False
                 try:
                     return mm.command(arg, actor="web"), True
                 except Exception as e:             # noqa: BLE001
@@ -750,7 +750,7 @@ class WebRuntime:
                 arg = text[len("/vision"):].strip()
                 vm = getattr(self._edge, "vision_service", None)
                 if vm is None:
-                    return "当前没有启用比特 Agent 视觉识图层（CC_VISION=0）。", False
+                    return "当前没有启用 AO Agent 视觉识图层（CC_VISION=0）。", False
                 try:
                     return vm.command(arg, actor="web"), True
                 except Exception as e:             # noqa: BLE001
@@ -1423,8 +1423,8 @@ def create_server(runtime, host="127.0.0.1", port=WEB_PORT_DEFAULT,
 
 def build_parser():
     ap = argparse.ArgumentParser(
-        prog="bit-agent-web",
-        description="比特 Agent Web 控制台（本地网页：配置 / 对话 / 状态）")
+        prog="ao-agent-web",
+        description="AO Agent Web 控制台（本地网页：配置 / 对话 / 状态）")
     ap.add_argument("--host", default="127.0.0.1",
                     help="监听地址（阶段 0 只允许 127.0.0.1 / localhost）")
     ap.add_argument("--port", type=int, default=WEB_PORT_DEFAULT,
@@ -1442,7 +1442,7 @@ def main(argv=None):
     args = build_parser().parse_args(argv)
     reconfigure_stdio()
     if args.version:
-        print(f"bit-agent-web {read_version()}")
+        print(f"ao-agent-web {read_version()}")
         return 0
     setup_logging(args.verbose)
     try:
@@ -1462,7 +1462,7 @@ def main(argv=None):
     st = runtime.status()
     m = st.get("model") or {}
     logging.getLogger("web").info("[web] %s", ATTRIBUTION_LINE)
-    print(f"比特 Agent Web 控制台（v{read_version()}）")
+    print(f"AO Agent Web 控制台（v{read_version()}）")
     print(f"  打开： {url}")
     print(f"  模型： {m.get('id')} · {m.get('label')} · {m.get('model') or '（未配置）'}")
     print(f"  平台桥：企业微信 · {(st.get('bridge') or {}).get('state')}")

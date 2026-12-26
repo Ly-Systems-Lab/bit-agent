@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""比特 Agent 的档案路由 Runner（v2）：每轮按当前模型档案选本地 / 云端 harness。
+"""AO Agent 的档案路由 Runner（v2）：每轮按当前模型档案选本地 / 云端 harness。
 
 对桥它仍是同一个 `Runner` 接口（`clone / run / kill_current / clear_stop /
 caps / live_model / label / name / model_manager`）。每次 `run()` 开头**现读**
@@ -28,7 +28,7 @@ from core.web_search import WEB_TOOLS
 
 
 class EdgeAgentRunner:
-    """比特 Agent 的统一 Runner（本地 / 云端按模型档案路由）。"""
+    """AO Agent 的统一 Runner（本地 / 云端按模型档案路由）。"""
 
     family = "edge"
     perm_mode = "off"
@@ -92,7 +92,7 @@ class EdgeAgentRunner:
         try:
             return self.manager.current().display_label
         except Exception:                          # noqa: BLE001
-            return "比特 Agent"
+            return "AO Agent"
 
     @property
     def model_manager(self):
@@ -186,9 +186,9 @@ class EdgeAgentRunner:
             stream_events=False,
             interrupt=True,
             resume=True,
-            why_approval="比特 Agent 工具集固定（仅设备控制/长期记忆/联网搜索/外置记忆/视觉识图），无 shell/文件，无 HITL 审批循环",
-            why_token="比特 Agent 无执行端令牌拦截点",
-            why_action_log="比特 Agent 无逐动作证据流",
+            why_approval="AO Agent 工具集固定（仅设备控制/长期记忆/联网搜索/外置记忆/视觉识图），无 shell/文件，无 HITL 审批循环",
+            why_token="AO Agent 无执行端令牌拦截点",
+            why_action_log="AO Agent 无逐动作证据流",
         )
 
     # —— 主入口 ——

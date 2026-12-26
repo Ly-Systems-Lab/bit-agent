@@ -19,7 +19,7 @@ WECOM_BOT_SECRET=
 # 机器人在企微里显示的名字（用于剥掉正文开头的 @名字）
 WECOM_BOT_NAME=本地AI
 
-# ---------- 执行 agent：比特 Agent · 本地 Ollama（主线）----------
+# ---------- 执行 agent：AO Agent · 本地 Ollama（主线）----------
 CC_HARNESS=ollama
 # 模型不绑定具体型号：qwen3:4b 是轻量示例；
 # 参考配置：qwen3.5:9b-32k（Q4_K_M 量化）+ RTX 4060 Laptop GPU（8GB 显存）
@@ -105,7 +105,7 @@ CC_MQTT_ACK_TIMEOUT=30
 # CC_MQTT_KEY=C:/path/to/client.key
 
 # ---------- 运行 ----------
-# 【自己填】按实际目录填写（Windows 示例；Linux 如 /home/pi/bit-agent）
+# 【自己填】按实际目录填写（Windows 示例；Linux 如 /home/pi/ao-agent）
 CC_CWD=C:\work\agent-workspace
 CC_TIMEOUT_SEC=600
 CC_MAX_CONCURRENT=2

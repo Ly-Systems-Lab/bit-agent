@@ -23,11 +23,11 @@ import urllib.request
 log = logging.getLogger("update")
 
 GITHUB_MANIFEST_URL = (
-    "https://raw.githubusercontent.com/Ly-Systems-Lab/bit-agent/"
+    "https://raw.githubusercontent.com/Ly-Systems-Lab/ao-agent/"
     "main/mobile/update.json"
 )
 GITEE_MANIFEST_URL = (
-    "https://gitee.com/LY115LY/bit-agent/raw/main/mobile/update.json"
+    "https://gitee.com/LY115LY/ao-agent/raw/main/mobile/update.json"
 )
 MANIFEST_URLS = (("github", GITHUB_MANIFEST_URL), ("gitee", GITEE_MANIFEST_URL))
 
@@ -51,7 +51,7 @@ def _valid_url(url):
 
 def _http_get(url, timeout):
     req = urllib.request.Request(
-        url, headers={"User-Agent": "bit-agent-update-check",
+        url, headers={"User-Agent": "ao-agent-update-check",
                       "Accept": "application/json"})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return resp.read(MAX_MANIFEST_BYTES + 1)

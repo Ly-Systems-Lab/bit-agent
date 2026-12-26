@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""比特 Agent 轻量 CLI（v2）：本地终端入口 —— 直接跑 Agent 核心，不依赖桥 / 平台。
+"""AO Agent 轻量 CLI（v2）：本地终端入口 —— 直接跑 Agent 核心，不依赖桥 / 平台。
 
 **定位**：与 `app/bridge.py`（企微 / 飞书 / Slack 入口）并列的第二种「薄入口」。
-两者通过 `core/edge_app.py` 装配出**同一套**比特 Agent 核心：模型档案（本地
+两者通过 `core/edge_app.py` 装配出**同一套**AO Agent 核心：模型档案（本地
 Ollama 主线 + 云端 OpenAI 兼容副线）、人格、长期记忆、联网搜索、外置记忆（RAGBox）、
 `EdgeAgentRunner`（工具：长期记忆 remember + 可选联网搜索 web_search/web_fetch
 + 可选外置记忆 ragbox_locate/ragbox_chunk + 视觉识图 look_at_image；
@@ -45,7 +45,7 @@ from core.harness_edge import format_compact_result
 PROMPT_TEXT = "比特> "
 
 HELP_TEXT = """\
-比特 Agent 轻量 CLI · 原生命令
+AO Agent 轻量 CLI · 原生命令
   /help                                显示本帮助
   /model [编号|档案名|reset]           查看 / 切换模型档案（本地 Ollama / 云端 OpenAI 兼容，切换前会探测）
   /model ctx [档案名] <窗口大小>        调上下文窗口（如 131072 或 128k；写入模型档案，下一轮生效）
@@ -306,21 +306,21 @@ class CliSession:
             arg = text[len("/persona"):].strip()
             pm = self.edge.persona_manager
             if pm is None:
-                return "当前没有启用比特 Agent 人格层。", None
+                return "当前没有启用 AO Agent 人格层。", None
             return self._call("/persona", pm.command, arg, actor=self.actor), None
         if (low == "/memory" or low.startswith("/memory ")
                 or low.startswith("/memory\t")):
             arg = text[len("/memory"):].strip()
             mm = self.edge.memory_manager
             if mm is None:
-                return "当前没有启用比特 Agent 长期记忆层。", None
+                return "当前没有启用 AO Agent 长期记忆层。", None
             return self._call("/memory", mm.command, arg, actor=self.actor), None
         if (low == "/vision" or low.startswith("/vision ")
                 or low.startswith("/vision\t")):
             arg = text[len("/vision"):].strip()
             vm = getattr(self.edge, "vision_service", None)
             if vm is None:
-                return "当前没有启用比特 Agent 视觉识图层（CC_VISION=0）。", None
+                return "当前没有启用 AO Agent 视觉识图层（CC_VISION=0）。", None
             return self._call("/vision", vm.command, arg, actor=self.actor), None
         if (low == "/compact" or low.startswith("/compact ")
                 or low.startswith("/compact\t")):
@@ -372,7 +372,7 @@ def run_repl(session, stdout=None, stdin=None):
         except Exception:                          # noqa: BLE001
             pass
 
-    emit(f"比特 Agent 轻量 CLI（v{read_version()}）· 直接运行 Agent 核心")
+    emit(f"AO Agent 轻量 CLI（v{read_version()}）· 直接运行 Agent 核心")
     emit(session.status_text())
     emit("输入 /help 查看命令；/quit 或 Ctrl+D 退出。")
     emit()
@@ -416,8 +416,8 @@ def run_single(session, prompt):
 
 def build_parser():
     ap = argparse.ArgumentParser(
-        prog="bit-agent",
-        description="比特 Agent 轻量 CLI（本地终端入口，直接运行 Agent 核心）")
+        prog="ao-agent",
+        description="AO Agent 轻量 CLI（本地终端入口，直接运行 Agent 核心）")
     ap.add_argument("-p", "--prompt", metavar="TEXT",
                     help="单次模式：处理这一条输入后退出，stdout 只输出结果")
     ap.add_argument("-v", "--verbose", action="store_true",
@@ -431,7 +431,7 @@ def main(argv=None):
     args = build_parser().parse_args(argv)
     reconfigure_stdio()
     if args.version:
-        print(f"bit-agent {read_version()}")
+        print(f"ao-agent {read_version()}")
         return 0
     if args.prompt is not None and not args.prompt.strip():
         print("❌ -p/--prompt 不能为空", file=sys.stderr)

@@ -1,6 +1,6 @@
 """上下文回显（context footer）—— 与 AO 控制面 v2.3.1 同步的通用契约。
 
-不绑定任何 harness / 平台（比特 Agent 的桥与 CLI 共用同一套规则）。
+不绑定任何 harness / 平台（AO Agent 的桥与 CLI 共用同一套规则）。
 
 边界只有三条（换 Agent / 换平台，这三条不变）：
 

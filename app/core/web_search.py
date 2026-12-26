@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""比特 Agent 联网搜索层（v2 第四层）：web_search + web_fetch。
+"""AO Agent 联网搜索层（v2 第四层）：web_search + web_fetch。
 
 **设计口径（2026-12-19 与用户对齐）**：
   · 工具形态：
@@ -64,7 +64,7 @@ DEFAULT_TAVILY_URL = "https://api.tavily.com"
 DEFAULT_BOCHA_URL = "https://api.bocha.cn"
 DEFAULT_SEARCH_KEY_ENV = "CC_SEARCH_API_KEY"
 
-USER_AGENT = "bit-agent/2.0 (+web_search)"
+USER_AGENT = "ao-agent/2.0 (+web_search)"
 _REDIRECT_CODES = (301, 302, 303, 307, 308)
 
 WEB_SEARCH_TOOL = {

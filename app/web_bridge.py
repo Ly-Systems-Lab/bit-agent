@@ -64,7 +64,7 @@ def _store_and_cwd(ctx, bridge_mod, get):
     root = ctx["root"]
     db_path = _resolve_path(root, get("CC_DB", "") or DEFAULT_DB)
     store = bridge_mod.Store(db_path)
-    # 比特 Agent 不依赖工作目录；固定用仓库根，避免 .env 里的 PC 路径在手机上不存在
+    # AO Agent 不依赖工作目录；固定用仓库根，避免 .env 里的 PC 路径在手机上不存在
     return store, root
 
 

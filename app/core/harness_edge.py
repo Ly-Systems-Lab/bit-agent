@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""比特 Agent 的公共运行器基类（v2 抽出）：工具循环 + 历史 + MQTT + 停止/超时。
+"""AO Agent 的公共运行器基类（v2 抽出）：工具循环 + 历史 + MQTT + 停止/超时。
 
 `OllamaRunner`（本地主线）与 `OpenAiRunner`（云端副线 / OpenAI 兼容）共用这里的
 全部骨架，只各自实现两件事：
@@ -739,11 +739,11 @@ def session_drop(shared, sid):
 
 
 class EdgeRunner:
-    """比特 Agent 公共基类。子类实现 `_build_messages` / `_chat` / `_clone_kwargs`。"""
+    """AO Agent 公共基类。子类实现 `_build_messages` / `_chat` / `_clone_kwargs`。"""
 
     name = "edge"
     family = "edge"
-    label = "比特 Agent"
+    label = "AO Agent"
     model_hint = "请用 `/model` 切换模型档案。"
     stop_noun = "请求"
     stop_done_word = "已中止"
@@ -854,9 +854,9 @@ class EdgeRunner:
             stream_events=False,
             interrupt=True,
             resume=True,
-            why_approval="比特 Agent 工具集固定（仅设备控制/长期记忆/联网搜索/外置记忆/视觉识图），无 shell/文件，无 HITL 审批循环",
-            why_token="比特 Agent 无执行端令牌拦截点",
-            why_action_log="比特 Agent 无逐动作证据流",
+            why_approval="AO Agent 工具集固定（仅设备控制/长期记忆/联网搜索/外置记忆/视觉识图），无 shell/文件，无 HITL 审批循环",
+            why_token="AO Agent 无执行端令牌拦截点",
+            why_action_log="AO Agent 无逐动作证据流",
         )
 
     # —— 主入口 ——

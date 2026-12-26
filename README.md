@@ -1,28 +1,28 @@
 <p align="center">
-  <img src="assets/banner.png" alt="Bit Agent · 比特" width="100%">
+  <img src="assets/banner.png" alt="AO Agent · 啊噢 · 比特 BiTe" width="100%">
 </p>
 
-<h1 align="center">bit-agent</h1>
+<h1 align="center">AO Agent</h1>
 
-<p align="center"><b>比特 bit —— 本地运行的轻量 AI 伙伴：会聊天、有记忆、有性格，模型可切换本地或云端，也能帮你控制设备</b></p>
+<p align="center"><b>啊噢 · 比特 BiTe —— 本地运行的轻量 AI 伙伴：会聊天、有记忆、有性格，模型可切换本地或云端，也能帮你控制设备</b></p>
 
 <p align="center">
   <a href="LICENSE"><img alt="License: Apache-2.0" title="许可证：Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-2E7D32?style=flat-square"></a>
-  <a href="../../releases"><img alt="Version 2.7.6" title="最新发行版：v2.7.6" src="https://img.shields.io/badge/version-2.7.6-0A7EA4?style=flat-square"></a>
+  <a href="../../releases"><img alt="Version 2.7.7" title="最新发行版：v2.7.7" src="https://img.shields.io/badge/version-2.7.7-0A7EA4?style=flat-square"></a>
   <a href="#快速开始"><img alt="Platform: Windows / Linux" title="目标平台：Windows / Linux（Python 3.11+）" src="https://img.shields.io/badge/platform-Windows%20%2F%20Linux-C51A4A?style=flat-square"></a>
   <a href="#android-手机端"><img alt="Android 8+" title="Android 8.0+（arm64-v8a）" src="https://img.shields.io/badge/Android-8%2B-3DDC84?style=flat-square&logo=android&logoColor=white"></a>
   <a href="#android-手机端"><img alt="HarmonyOS compatible" title="支持安装 APK 的 HarmonyOS（如 HarmonyOS 2/3/4）；HarmonyOS NEXT 不适用" src="https://img.shields.io/badge/HarmonyOS-%E5%85%BC%E5%AE%B9-0A59F7?style=flat-square"></a>
-  <a href="../../releases/download/mobile-0.2.10/bit-agent-0.2.10.apk"><img alt="Download Android APK" title="直接下载 Android 安装包 v0.2.10" src="https://img.shields.io/badge/Android-%E4%B8%8B%E8%BD%BD%E5%AE%89%E8%A3%85%E5%8C%85-3DDC84?style=flat-square&logo=android&logoColor=white"></a>
+  <a href="../../releases/download/mobile-0.2.11/ao-agent-0.2.11.apk"><img alt="Download Android APK" title="直接下载 Android 安装包 v0.2.11" src="https://img.shields.io/badge/Android-%E4%B8%8B%E8%BD%BD%E5%AE%89%E8%A3%85%E5%8C%85-3DDC84?style=flat-square&logo=android&logoColor=white"></a>
   <a href="app/core/harness_edge.py"><img alt="Harness: Ollama / OpenAI-compatible" title="模型：不绑定具体型号，本地 Ollama / 云端 OpenAI 兼容，向上兼容" src="https://img.shields.io/badge/harness-Ollama%20%2B%20OpenAI--compatible-4B67B4?style=flat-square"></a>
   <a href="#设备控制协议mqtt"><img alt="Devices: MQTT · multi-device" title="设备：MQTT 多设备兼容（P4 平板 / 曼波小车 / 平衡小车为日常在用的参考实现）" src="https://img.shields.io/badge/devices-MQTT%20%C2%B7%20multi--device-660066?style=flat-square"></a>
   <a href="requirements.txt"><img alt="Dependencies: 4" title="第三方依赖：4 个（其余为标准库）" src="https://img.shields.io/badge/dependencies-4-lightgrey?style=flat-square"></a>
 </p>
 
-🔗 **仓库**：[GitHub](https://github.com/Ly-Systems-Lab/bit-agent) · [Gitee](https://gitee.com/LY115LY/bit-agent)
+🔗 **仓库**：[GitHub](https://github.com/Ly-Systems-Lab/ao-agent) · [Gitee](https://gitee.com/LY115LY/ao-agent)
 
-📱 **手机安装**：只需下载 [`bit-agent-0.2.10.apk`](../../releases/download/mobile-0.2.10/bit-agent-0.2.10.apk)（Android 8+，约 19.3 MB）
+📱 **手机安装**：只需下载 [`ao-agent-0.2.11.apk`](../../releases/download/mobile-0.2.11/ao-agent-0.2.11.apk)（Android 8+，约 19.3 MB）
 
-> bit-agent 是一个轻量、本地运行的**聊天 + 工具调用 Agent 伙伴**（模型可切换本地 Ollama 或云端 OpenAI 兼容接口）：
+> **AO Agent（啊噢）** 是一个轻量、本地运行的**聊天 + 工具调用 Agent 伙伴**（模型可切换本地 Ollama 或云端 OpenAI 兼容接口），内置的 AI 伙伴叫 **比特 BiTe**：
 > 它会记住你告诉过它的事，有自己的称呼与说话风格，能通过终端或你常用的聊天平台陪你聊天，
 > 也支持通过 MQTT 接入你自己的端侧设备（设备控制默认关闭，按需配置并开启）。
 >
@@ -38,7 +38,7 @@
 
 | | |
 |---|---|
-| 💬 **聊天入口** | `app/cli.py` 轻量终端 REPL / 单次问答；`app/web.py` 本机 Web 控制台（对话 + 历史会话 + 单张图片发送 + Markdown / KaTeX 公式渲染 + 配置向导 + 状态 + 同进程企微 / 飞书桥启停，同一时间托管一个平台，密钥只写不读）；`app/bridge.py` 接入企业微信、飞书、Slack。三者装配**同一套**比特 Agent 核心 |
+| 💬 **聊天入口** | `app/cli.py` 轻量终端 REPL / 单次问答；`app/web.py` 本机 Web 控制台（对话 + 历史会话 + 单张图片发送 + Markdown / KaTeX 公式渲染 + 配置向导 + 状态 + 同进程企微 / 飞书桥启停，同一时间托管一个平台，密钥只写不读）；`app/bridge.py` 接入企业微信、飞书、Slack。三者装配**同一套** AO Agent 核心 |
 | 🌐 **Web 历史会话** | 会话记录、模型上下文与上传图片保存在运行设备的本机 `data/` 下（`web_sessions.db` / `web_uploads/`）：刷新页面、重启服务、清理后台、保存配置都不丢；保留最近 50 个会话，支持切换 / 新建 / 删除；模型 / 人格 / 长期记忆仍是全局配置 |
 | 🧠 **本地 + 云端模型** | 本地 Ollama 主线 + 云端 OpenAI 兼容副线（可选），**不绑定具体型号、向上兼容**：本地参考 `qwen3.5:9b-32k`（Q4_K_M）在 RTX 4060 Laptop GPU（8GB 显存）实测稳定，更强的本地模型同样能跑；云端参考智谱 `glm-4-flash`（免费 token、支持 function calling）；聊天里 `/model` 列表 / 切换（切换前探测），**同一会话继续** |
 | 📊 **上下文预算** | 预算计入系统提示、工具 schema 与会话历史，超限按整轮裁剪；回复尾部 `📊 上下文 x% (used/win)`（`CC_SHOW_USAGE=0` 只关尾部回显，`/status` 仍显示最近数值）；窗口按模型档案可调（`/model ctx <窗口大小>`，不是锁死 32K）；可选自动滚动摘要（默认关）+ `/compact [重点]` 手动压缩当前会话（互补） |
@@ -110,7 +110,7 @@
 ## Android 手机端
 
 <p align="center">
-  <a href="../../releases/download/mobile-0.2.10/bit-agent-0.2.10.apk"><img alt="下载 Android 安装包" title="直接下载 Android 安装包 v0.2.10" src="https://img.shields.io/badge/Android-%E4%B8%8B%E8%BD%BD%E5%AE%89%E8%A3%85%E5%8C%85-3DDC84?style=flat-square&logo=android&logoColor=white"></a>
+  <a href="../../releases/download/mobile-0.2.11/ao-agent-0.2.11.apk"><img alt="下载 Android 安装包" title="直接下载 Android 安装包 v0.2.11" src="https://img.shields.io/badge/Android-%E4%B8%8B%E8%BD%BD%E5%AE%89%E8%A3%85%E5%8C%85-3DDC84?style=flat-square&logo=android&logoColor=white"></a>
 </p>
 
 - **系统要求**：Android 8.0+（arm64-v8a）；支持安装 APK 的 HarmonyOS（如 HarmonyOS 2/3/4）也可使用，HarmonyOS NEXT 不适用。
@@ -122,7 +122,7 @@
 
 <br>
 
-- **后台运行**：若要在退到后台后继续收发消息（如托管企业微信 / 飞书机器人），请在系统「应用耗电 / 省电管理 → 应用启动管理」中为 **比特 bit** 开启「允许后台活动」（建议同时开启「允许自启动」「允许关联启动」），并在最近任务列表里锁定比特，防止「一键清理」误杀；需要彻底结束时仍可在最近任务中手动划掉。未开启「允许后台活动」时，系统会在退到后台后冻结 App，表现为锁屏或切换应用后机器人停在「收到，处理中…」或不再回复，重新打开 App 即可恢复。
+- **后台运行**：若要在退到后台后继续收发消息（如托管企业微信 / 飞书机器人），请在系统「应用耗电 / 省电管理 → 应用启动管理」中为 **比特 BiTe** 开启「允许后台活动」（建议同时开启「允许自启动」「允许关联启动」），并在最近任务列表里锁定比特，防止「一键清理」误杀；需要彻底结束时仍可在最近任务中手动划掉。未开启「允许后台活动」时，系统会在退到后台后冻结 App，表现为锁屏或切换应用后机器人停在「收到，处理中…」或不再回复，重新打开 App 即可恢复。
 - **检查更新**：打开 App 时后台读取仓库内 `mobile/update.json`（GitHub 主 / Gitee 镜像）并比较 `versionCode`；发现新版时在页面顶部显示提示条，点击即可用系统浏览器打开安装包下载链接（不自动下载、不自动安装；同签名覆盖安装会保留本机数据）。
 
 </details>
@@ -136,8 +136,8 @@
 
 ```bash
 # 1) 拉代码 + 建 venv
-git clone https://github.com/Ly-Systems-Lab/bit-agent.git
-cd bit-agent
+git clone https://github.com/Ly-Systems-Lab/ao-agent.git
+cd ao-agent
 python -m venv .venv
 .venv\Scripts\pip install -r requirements.txt      # Windows
 # .venv/bin/pip install -r requirements.txt       # Linux / 树莓派
@@ -148,7 +148,7 @@ python -m venv .venv
 ollama pull qwen3:4b
 # 参考：ollama pull qwen3.5:9b-32k
 
-# 3) 配置（模板已按比特 Agent 本地主线写好）
+# 3) 配置（模板已按 AO Agent 本地主线写好）
 cp ENV_SKELETON.txt .env
 # 至少按实际环境调整：CC_OLLAMA_MODEL / CC_OLLAMA_NUM_CTX / CC_CWD；
 # 设备控制填 CC_MQTT_*；接聊天平台再填 WECOM_BOT_ID / WECOM_BOT_SECRET
@@ -214,7 +214,7 @@ cp ENV_SKELETON.txt .env
 
 | 环境变量 | 默认值 | 说明 |
 |---|---|---|
-| `CC_HARNESS` | `ollama`（模板） | 比特 Agent 主线：`ollama` 本地 / `openai` 云端 OpenAI 兼容 |
+| `CC_HARNESS` | `ollama`（模板） | AO Agent 主线：`ollama` 本地 / `openai` 云端 OpenAI 兼容 |
 | `CC_OLLAMA_MODEL` | `qwen3:4b` | 本地模型名 |
 | `CC_OLLAMA_BASE_URL` | `http://127.0.0.1:11434` | Ollama 地址 |
 | `CC_OLLAMA_NUM_CTX` | `8192` | 本地模型上下文窗口（首次生成档案用；之后可 `/model ctx <窗口>` 或改 `data/agent_models.json`） |
@@ -271,7 +271,7 @@ cp ENV_SKELETON.txt .env
 
 > 模型选择**不绑定具体型号**：本地模型只需通过 Ollama 提供工具调用（tools）能力，云端模型需支持 function calling；比 `qwen3.5:9b-32k` 更强的本地模型同样能跑、效果还可能更好（取决于模型自身能力）。参考配置 `qwen3.5:9b-32k`（Q4_K_M 量化）在 RTX 4060 Laptop GPU（8GB 显存）上的实测稳定，不是上限。
 > ⚠️ 云端模型意味着对话会发送给第三方服务：默认只用本地模型，云端需要显式配置。
-> ⚠️ 比特 Agent 没有逐动作审批弹卡（工具集固定：设备控制 / 长期记忆 / 联网搜索 / 外置记忆 / 视觉识图；设 `CC_APPROVAL=1` 不会弹卡）；它的 HITL 边界体现在：**设备指令集需由你提前配置好** + 代码白名单硬约束，不允许 AI 直接做语义 GPIO 控制。
+> ⚠️ AO Agent 没有逐动作审批弹卡（工具集固定：设备控制 / 长期记忆 / 联网搜索 / 外置记忆 / 视觉识图；设 `CC_APPROVAL=1` 不会弹卡）；它的 HITL 边界体现在：**设备指令集需由你提前配置好** + 代码白名单硬约束，不允许 AI 直接做语义 GPIO 控制。
 > ⚠️ `.env`、证书、私钥、`data/`、`logs/` 都不入库（见 `.gitignore`）。
 
 </details>
@@ -368,7 +368,7 @@ cp ENV_SKELETON.txt .env
 
 ## 设计边界与安全说明
 
-- ❌ **无 shell / 文件读写 / 编码工具**：这些属于 Claude Code / OpenCode 等通用编码 harness，不放进比特 Agent 的工具集。
+- ❌ **无 shell / 文件读写 / 编码工具**：这些属于 Claude Code / OpenCode 等通用编码 harness，不放进 AO Agent 的工具集。
 - 🧑‍⚖️ **设备控制保留人在回路（HITL）**：比特不直接做 AI 语义 GPIO 控制（那类模糊控制误差不可控）；每台物理设备的能力与指令不同，需要使用者**提前备好指令集 / 白名单**（参考实现是 `device_control` 的设备与指令表，接自己的设备则由你定义 `cmd` / `arg`）。模型只能在已备好的指令集内选择并调用，越界指令会被代码拒绝。`/task` 合同模式对 `ollama` / `openai` fail-closed 拒绝；合同任务请用 `claude` harness。
 - **默认不联网**：本地 Ollama 离线可跑；云端模型与联网搜索都是显式配置才启用。
 - **联网搜索安全**：搜索 / 抓取有硬超时、响应大小与 token 上限、重定向次数限制、内存缓存；`web_fetch` 只允许 http/https 并拒绝本机 / 内网 / 回环地址（可配置受信域名例外）；外部内容标记为不可信数据，不能据其调用设备控制或记忆工具。
@@ -384,7 +384,7 @@ cp ENV_SKELETON.txt .env
 离线单测不依赖真实 Ollama / MQTT / 网络（使用假服务与临时目录）：
 
 ```bash
-# 示例：核心设备控制与比特 Agent 回归
+# 示例：核心设备控制与 AO Agent 回归
 .venv\Scripts\python -X utf8 tools\test_ollama_harness.py
 .venv\Scripts\python -X utf8 tools\test_cli.py
 .venv\Scripts\python -X utf8 tools\check_layers.py
@@ -408,7 +408,7 @@ v2 新增的测试覆盖：上下文预算与滚动摘要、上下文回显开�
 |---|---|
 | [`app/cli.py`](app/cli.py) | 轻量终端 CLI（REPL / `-p` 单次 / Ctrl+C 中断 / `logs/cli.log`） |
 | [`app/bridge.py`](app/bridge.py) | 聊天平台入口与装配（企微 / 飞书 / Slack） |
-| [`app/core/edge_app.py`](app/core/edge_app.py) | 比特 Agent 共享装配层（CLI 与桥共用同一套核心） |
+| [`app/core/edge_app.py`](app/core/edge_app.py) | AO Agent 共享装配层（CLI 与桥共用同一套核心） |
 | [`app/core/harness_edge.py`](app/core/harness_edge.py) | 公共 `EdgeRunner`：工具循环、上下文预算 / 摘要、设备控制白名单与护栏、MQTT（含 TLS） |
 | [`app/core/harness_ollama.py`](app/core/harness_ollama.py) | Ollama 本地主线适配（`/api/chat`、`/no_think`、截断重试） |
 | [`app/core/harness_openai.py`](app/core/harness_openai.py) | 云端 OpenAI 兼容副线适配（`/chat/completions`） |
@@ -422,7 +422,7 @@ v2 新增的测试覆盖：上下文预算与滚动摘要、上下文回显开�
 | [`app/core/agent_runner.py`](app/core/agent_runner.py) | 按模型档案路由本地 / 云端运行器（共享会话历史） |
 | [`app/core/bridge_core.py`](app/core/bridge_core.py) | 桥内核（停止回执按 harness 措辞、`/model` / `/persona` / `/memory` / `/vision` 转发） |
 | [`deploy/`](deploy/) | systemd 安装脚本（Linux / 树莓派） |
-| [`ENV_SKELETON.txt`](ENV_SKELETON.txt) | 比特 Agent `.env` 精简模板 |
+| [`ENV_SKELETON.txt`](ENV_SKELETON.txt) | AO Agent `.env` 精简模板 |
 | [`.env.example`](.env.example) | 完整配置模板（含多平台与进阶选项） |
 | [`tools/test_*.py`](tools/) | 离线测试套件 |
 | [`assets/showcase/`](assets/showcase/) | README 展示图（终端 CLI / 企业微信实录 / 外置记忆实录） |
@@ -443,11 +443,11 @@ v2 新增的测试覆盖：上下文预算与滚动摘要、上下文回显开�
 <br>
 
 - 公共运行器与协议适配：`app/core/harness_edge.py`、`harness_ollama.py`、`harness_openai.py`
-- 比特 Agent 各层：`context_budget.py`、`agent_models.py`、`agent_persona.py`、`agent_memory.py`、`web_search.py`、`ragbox_memory.py`、`agent_vision.py`、`agent_runner.py`、`edge_app.py`
+- AO Agent 各层：`context_budget.py`、`agent_models.py`、`agent_persona.py`、`agent_memory.py`、`web_search.py`、`ragbox_memory.py`、`agent_vision.py`、`agent_runner.py`、`edge_app.py`
 - 轻量 CLI：`app/cli.py`
 - 设备控制：多设备兼容的 `device_control` 协议与护栏、MQTT TLS 双向认证（内置三台参考实现：P4 / 曼波小车 / 平衡小车）
 - 入口与部署改动：`app/bridge.py`、`app/core/bridge_core.py`、`app/core/harness_opencode.py`、`.env.example`、`requirements.txt`、`deploy/install-ollama-service.sh`、`ENV_SKELETON.txt`
-- 测试：`tools/test_*.py` 中比特 Agent 相关套件
+- 测试：`tools/test_*.py` 中 AO Agent 相关套件
 
 </details>
 
@@ -478,6 +478,7 @@ v2 新增的测试覆盖：上下文预算与滚动摘要、上下文回显开�
 - **v2.7.4**：修复含数学公式的长会话在 Web 对话页底部出现多余空白滚动的问题（KaTeX 的 MathML 隐藏层为绝对定位，原先逃出消息列表的滚动裁剪并撑高页面；为 `.katex` 设置 `position: relative` 约束在气泡内）。
 - **v2.7.5**：调整默认 / 温柔人格与聊天能力边界：默认与温柔人格改为「比特星球小怪兽」的开放身份，不再写工程化自我描述；能力边界不再点名列举做不到的功能（如闹钟 / 计时器），改为只陈述当前真实能力、不谎报也不把路说死、不提内部硬规则 / 工具白名单，普通聊天更自然，工具调度护栏保持不变。Web「对话」页清理底部存储说明与署名，仅保留极浅色小字「回答由 AI 生成，仅供参考」；项目源、版权与署名链接移到「配置」「状态」两页底部。
 - **v2.7.6**：修复 Web 对话页布局：对话页锁定视口高度，只有消息列表区域可滚动，顶部工具栏、输入区与「回答由 AI 生成，仅供参考」固定在底部；解决手机端输入区不贴底、整页与消息区同时可滑动的双滚动问题（配置 / 状态页保持正常整页滚动）。
+- **v2.7.7**：项目更名为 **AO Agent**（仓库 `ao-agent`，中文「啊噢」），AI 伙伴保留为 **比特 BiTe**；同步更新仓库与下载链接、Web 控制台标题与页脚、默认 / 温柔人格称呼、移动端更新清单与 Android 安装包（v0.2.11 / versionCode 23）。
 
 </details>
 

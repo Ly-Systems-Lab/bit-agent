@@ -5,7 +5,7 @@
   · harness 只交真实数值 context_usage={used,size}；默认文案由内核模板统一渲染
   · 文案可自定义（改 DEFAULT_TEMPLATE 或结果里带 usage_footer）；不提供配置项
   · 非法 / 缺失数值绝不显示假读数
-  · 比特 Agent 的桥（CoreMixin）与 CLI（CliSession）都走同一套开关/渲染
+  · AO Agent 的桥（CoreMixin）与 CLI（CliSession）都走同一套开关/渲染
 
 用法： python -X utf8 tools/test_context_footer.py
 """

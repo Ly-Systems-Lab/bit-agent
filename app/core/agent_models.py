@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""比特 Agent 的模型档案（本地主线 + 云端副线）与原生 `/model` 能力。
+"""AO Agent 的模型档案（本地主线 + 云端副线）与原生 `/model` 能力。
 
 **设计口径（2026-12-18 对齐）**：
   · 模型档案是 **Agent 自己的单真源**：`data/agent_models.json`

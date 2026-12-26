@@ -210,7 +210,7 @@ def test_build_edge_agent():
         tmp4 = tempfile.mkdtemp(prefix="bt_cli4_")
         try:
             edge4 = make_edge(tmp4, {"CC_HARNESS": "claude"})
-            check("CC_HARNESS=claude ⇒ 仍装配比特 Agent，默认 local",
+            check("CC_HARNESS=claude ⇒ 仍装配 AO Agent，默认 local",
                   edge4.model_manager.current().id == "local")
         finally:
             shutil.rmtree(tmp4, ignore_errors=True)
@@ -274,7 +274,7 @@ def test_cli_commands():
         check("空行忽略", sess.handle_line("   ") == ("", None))
 
         t, c = sess.handle_line("/help")
-        check("/help 返回帮助", "比特 Agent 轻量 CLI" in t
+        check("/help 返回帮助", "AO Agent 轻量 CLI" in t
               and "/memory" in t and "/model" in t, )
         check("/help 不退出", c is None)
         check("/h 等价", "/status" in sess.handle_line("/h")[0])
@@ -526,7 +526,7 @@ def test_cli_repl_and_main():
         text = out.getvalue()
         check("REPL 正常退出码 0", rc == 0)
         check("REPL 打横幅/状态/帮助提示",
-              "比特 Agent 轻量 CLI" in text and "输入 /help" in text
+              "AO Agent 轻量 CLI" in text and "输入 /help" in text
               and "模型：local" in text)
         check("REPL 回显对话结果与再见",
               "收到啦" in text and "再见。" in text)
@@ -560,14 +560,14 @@ def test_cli_repl_and_main():
         with redirect_stdout(buf3):
             rc5 = cli.run_single(sess3, "/help")
         check("run_single 支持原生命令",
-              rc5 == 0 and "比特 Agent 轻量 CLI · 原生命令" in buf3.getvalue())
+              rc5 == 0 and "AO Agent 轻量 CLI · 原生命令" in buf3.getvalue())
 
         # main 的纯参数路径（不装配、不碰 data/）
         buf4 = io.StringIO()
         with redirect_stdout(buf4):
             rc6 = cli.main(["--version"])
         check("main --version 打印版本", rc6 == 0
-              and buf4.getvalue().startswith("bit-agent "))
+              and buf4.getvalue().startswith("ao-agent "))
         with redirect_stderr(io.StringIO()):
             rc7 = cli.main(["-p", "   "])
         check("main -p 空白 ⇒ 退出码 2", rc7 == 2)

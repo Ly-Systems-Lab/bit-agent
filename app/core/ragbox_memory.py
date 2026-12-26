@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""比特 Agent 外置记忆层（v2）：ragbox_locate + ragbox_chunk（只读检索）。
+"""AO Agent 外置记忆层（v2）：ragbox_locate + ragbox_chunk（只读检索）。
 
 **设计口径（2026-12-21 与用户对齐）**：
   · 触发方式：只做工具调用（模型按需调用），不做每轮自动注入；

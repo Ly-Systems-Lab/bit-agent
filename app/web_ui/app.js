@@ -1,4 +1,4 @@
-/* 比特 Agent Web 控制台 · 前端逻辑（无构建、无外部依赖；移动端 WebView 也可用） */
+/* AO Agent Web 控制台 · 前端逻辑（无构建、无外部依赖；移动端 WebView 也可用） */
 (function () {
   "use strict";
 

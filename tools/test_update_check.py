@@ -25,8 +25,8 @@ def check(name, cond, extra=""):
 GOOD = {
     "versionCode": 15,
     "versionName": "0.2.3",
-    "downloadUrl": "https://github.com/Ly-Systems-Lab/bit-agent/releases/download/mobile-0.2.3/bit-agent-0.2.3.apk",
-    "mirrorUrl": "https://gitee.com/LY115LY/bit-agent/releases/download/mobile-0.2.3/bit-agent-0.2.3.apk",
+    "downloadUrl": "https://github.com/Ly-Systems-Lab/ao-agent/releases/download/mobile-0.2.3/ao-agent-0.2.3.apk",
+    "mirrorUrl": "https://gitee.com/LY115LY/ao-agent/releases/download/mobile-0.2.3/ao-agent-0.2.3.apk",
     "notes": "修复飞书流式回复与配置分组",
 }
 
@@ -151,8 +151,8 @@ def test_repo_manifest():
           and bool(m["downloadUrl"]) and bool(m["mirrorUrl"]),
           f"vc={m['versionCode']} name={m['versionName']}")
     check("主下载 GitHub / 镜像 Gitee / 同一安装包",
-          m["downloadUrl"].startswith("https://github.com/Ly-Systems-Lab/bit-agent/releases/download/")
-          and m["mirrorUrl"].startswith("https://gitee.com/LY115LY/bit-agent/releases/download/")
+          m["downloadUrl"].startswith("https://github.com/Ly-Systems-Lab/ao-agent/releases/download/")
+          and m["mirrorUrl"].startswith("https://gitee.com/LY115LY/ao-agent/releases/download/")
           and m["downloadUrl"].rsplit("/", 1)[-1] == m["mirrorUrl"].rsplit("/", 1)[-1],
           m["downloadUrl"])
 

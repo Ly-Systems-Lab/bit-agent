@@ -61,7 +61,7 @@ def test_assembly_order():
     check("默认 SYSTEM_PROMPT 含硬规则 + 默认人格",
           HARD_RULES in SYSTEM_PROMPT and DEFAULT_PERSONA_PROMPT in SYSTEM_PROMPT)
     check("默认人格是比特身份（不再是树莓派原句）",
-          "比特（bit）" in DEFAULT_PERSONA_PROMPT
+          "比特（BiTe）" in DEFAULT_PERSONA_PROMPT
           and "树莓派" not in DEFAULT_PERSONA_PROMPT)
     check("内置预设只有 默认 + 温柔",
           tuple(PRESETS) == ("default", "warm"), str(tuple(PRESETS)))
@@ -88,7 +88,7 @@ def test_manager_storage():
         pm = PersonaManager(path)
         check("无文件 ⇒ 默认人格，且不急着落盘",
               pm.current_id() == "default" and not os.path.exists(path))
-        check("默认人格文案是比特", "比特（bit）" in pm.current_prompt())
+        check("默认人格文案是比特", "比特（BiTe）" in pm.current_prompt())
 
         ok, msg = pm.set_preset("warm", actor="u1")
         check("切到温柔预设", ok and pm.current_id() == "warm"
@@ -162,7 +162,7 @@ def test_command():
         check("列表显示当前人格 + 预设",
               "当前人格" in txt and "`default`" in txt and "`warm`" in txt,
               txt[:80].replace("\n", " / "))
-        check("列表显示当前文案（可看）", "比特（bit）" in txt)
+        check("列表显示当前文案（可看）", "比特（BiTe）" in txt)
         check("未设置自定义时给出入口",
               "还没有设置" in txt and "`/persona set" in txt)
 
@@ -213,7 +213,7 @@ def test_runners_use_persona():
     sys1 = m1[0]["content"]
     check("默认人格系统提示词 = SYSTEM_PROMPT（旧测试口径不变）",
           sys1 == SYSTEM_PROMPT, sys1[:40])
-    check("默认人格含比特", "比特（bit）" in sys1)
+    check("默认人格含比特", "比特（BiTe）" in sys1)
 
     box["text"] = PRESETS["warm"]["prompt"]
     m2 = r._build_messages([{"role": "user", "content": "你好"}])

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""比特 Agent 视觉识图层（v2）：look_at_image 工具 + 可切换的视觉后端档案。
+"""AO Agent 视觉识图层（v2）：look_at_image 工具 + 可切换的视觉后端档案。
 
 **设计口径（2026-12-23 与用户对齐）**：
   · 主 LLM 不换脑：识图是**工具**（感官器官）—— 主模型（可以是纯文本 LLM，
@@ -226,7 +226,7 @@ def build_image_prompt(path, total, ext, caption="", vision_tool_enabled=True):
     total = int(total or 0)
     ext = str(ext or "")
     if vision_tool_enabled:
-        # 比特 Agent（ollama / openai harness）：主模型可能是纯文本 LLM，
+        # AO Agent（ollama / openai harness）：主模型可能是纯文本 LLM，
         # 识图由 `look_at_image` 工具（视觉后端）完成 —— 提示直接点名该工具。
         hint = (f"[用户在聊天里发来一张图片，已存到本机：{path}"
                 f"（{total / 1024:.0f} KB，{ext[1:].upper() if ext else 'IMG'}）。"

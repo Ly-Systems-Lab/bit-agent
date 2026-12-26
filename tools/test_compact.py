@@ -337,7 +337,7 @@ def test_bridge_compact():
     check("无会话路径也收回占位",
           wait_until(lambda: not stub3._current and not stub3._runners))
 
-    # 非比特 Agent harness（无 compact）
+    # 非 AO Agent harness（无 compact）
     r4 = FakeCompactRunner()
     stub4 = StubCore(type("NoCompact", (), {})())
     stub4._compact_async("", "chat4", 1, "u1", "url")
