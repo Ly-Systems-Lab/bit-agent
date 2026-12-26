@@ -12,13 +12,15 @@
   <a href="#快速开始"><img alt="Platform: Windows / Linux" title="目标平台：Windows / Linux（Python 3.11+）" src="https://img.shields.io/badge/platform-Windows%20%2F%20Linux-C51A4A?style=flat-square"></a>
   <a href="#android-手机端"><img alt="Android 8+" title="Android 8.0+（arm64-v8a）" src="https://img.shields.io/badge/Android-8%2B-3DDC84?style=flat-square&logo=android&logoColor=white"></a>
   <a href="#android-手机端"><img alt="HarmonyOS compatible" title="支持安装 APK 的 HarmonyOS（如 HarmonyOS 2/3/4）；HarmonyOS NEXT 不适用" src="https://img.shields.io/badge/HarmonyOS-%E5%85%BC%E5%AE%B9-0A59F7?style=flat-square"></a>
-  <a href="../../releases"><img alt="Download Android APK" title="前往 Releases 下载 Android 安装包" src="https://img.shields.io/badge/Android-%E4%B8%8B%E8%BD%BD%E5%AE%89%E8%A3%85%E5%8C%85-3DDC84?style=flat-square&logo=android&logoColor=white"></a>
+  <a href="../../releases/download/mobile-0.2.10/bit-agent-0.2.10.apk"><img alt="Download Android APK" title="直接下载 Android 安装包 v0.2.10" src="https://img.shields.io/badge/Android-%E4%B8%8B%E8%BD%BD%E5%AE%89%E8%A3%85%E5%8C%85-3DDC84?style=flat-square&logo=android&logoColor=white"></a>
   <a href="app/core/harness_edge.py"><img alt="Harness: Ollama / OpenAI-compatible" title="模型：不绑定具体型号，本地 Ollama / 云端 OpenAI 兼容，向上兼容" src="https://img.shields.io/badge/harness-Ollama%20%2B%20OpenAI--compatible-4B67B4?style=flat-square"></a>
   <a href="#设备控制协议mqtt"><img alt="Devices: MQTT · multi-device" title="设备：MQTT 多设备兼容（P4 平板 / 曼波小车 / 平衡小车为日常在用的参考实现）" src="https://img.shields.io/badge/devices-MQTT%20%C2%B7%20multi--device-660066?style=flat-square"></a>
   <a href="requirements.txt"><img alt="Dependencies: 4" title="第三方依赖：4 个（其余为标准库）" src="https://img.shields.io/badge/dependencies-4-lightgrey?style=flat-square"></a>
 </p>
 
 🔗 **仓库**：[GitHub](https://github.com/Ly-Systems-Lab/bit-agent) · [Gitee](https://gitee.com/LY115LY/bit-agent)
+
+📱 **手机安装**：只需下载 [`bit-agent-0.2.10.apk`](../../releases/download/mobile-0.2.10/bit-agent-0.2.10.apk)（Android 8+，约 19.3 MB）
 
 > bit-agent 是一个轻量、本地运行的**聊天 + 工具调用 Agent 伙伴**（模型可切换本地 Ollama 或云端 OpenAI 兼容接口）：
 > 它会记住你告诉过它的事，有自己的称呼与说话风格，能通过终端或你常用的聊天平台陪你聊天，
@@ -108,14 +110,22 @@
 ## Android 手机端
 
 <p align="center">
-  <a href="../../releases"><img alt="下载 Android 安装包" title="前往 Releases 下载最新 Android 安装包" src="https://img.shields.io/badge/Android-%E4%B8%8B%E8%BD%BD%E5%AE%89%E8%A3%85%E5%8C%85-3DDC84?style=flat-square&logo=android&logoColor=white"></a>
+  <a href="../../releases/download/mobile-0.2.10/bit-agent-0.2.10.apk"><img alt="下载 Android 安装包" title="直接下载 Android 安装包 v0.2.10" src="https://img.shields.io/badge/Android-%E4%B8%8B%E8%BD%BD%E5%AE%89%E8%A3%85%E5%8C%85-3DDC84?style=flat-square&logo=android&logoColor=white"></a>
 </p>
 
-- **下载**：前往 [Releases](../../releases) 下载最新 `bit-agent-*.apk`（GitHub 主渠道；Gitee 镜像发布页同步提供附件）。
 - **系统要求**：Android 8.0+（arm64-v8a）；支持安装 APK 的 HarmonyOS（如 HarmonyOS 2/3/4）也可使用，HarmonyOS NEXT 不适用。
 - **首次使用**：打开 App 等待内置运行环境解压完成，在本机 Web 控制台「配置」页填写自己的模型与聊天平台凭据。安装包**不包含任何 API Key、机器人凭据或用户数据**，配置与数据只保存在你的手机上。
 - **升级**：同签名覆盖安装会保留本机配置、历史会话、人格、记忆与上传图片；新版发布后，App 打开时会在页面顶部提示更新。
-- **后台运行**：在系统「应用耗电 / 省电管理 → 应用启动管理」中为 **比特 bit** 开启「允许后台活动」（建议同时开启「允许自启动」「允许关联启动」），并在最近任务里锁定。
+
+<details>
+<summary><b>后台运行与检查更新说明（Android 壳）</b></summary>
+
+<br>
+
+- **后台运行**：若要在退到后台后继续收发消息（如托管企业微信 / 飞书机器人），请在系统「应用耗电 / 省电管理 → 应用启动管理」中为 **比特 bit** 开启「允许后台活动」（建议同时开启「允许自启动」「允许关联启动」），并在最近任务列表里锁定比特，防止「一键清理」误杀；需要彻底结束时仍可在最近任务中手动划掉。未开启「允许后台活动」时，系统会在退到后台后冻结 App，表现为锁屏或切换应用后机器人停在「收到，处理中…」或不再回复，重新打开 App 即可恢复。
+- **检查更新**：打开 App 时后台读取仓库内 `mobile/update.json`（GitHub 主 / Gitee 镜像）并比较 `versionCode`；发现新版时在页面顶部显示提示条，点击即可用系统浏览器打开安装包下载链接（不自动下载、不自动安装；同签名覆盖安装会保留本机数据）。
+
+</details>
 
 ---
 
@@ -156,13 +166,18 @@ cp ENV_SKELETON.txt .env
 # Linux / 树莓派：sudo bash deploy/install-ollama-service.sh install
 ```
 
-> 入口鉴权由平台后台负责：企微在机器人管理页设置「可使用成员 / 可见范围」，飞书在开发者后台设置「可用范围」，Slack 由工作区成员与 App 访问权限控制。比特不再维护本地 userid / open_id 白名单。
-> 多平台配置（飞书 / Slack 等）与完整配置项见 `.env.example`。
-> Web 控制台同一时间只托管一个聊天平台：在「配置 → 聊天平台机器人（总开关）→ 当前启用的机器人平台」选择企业微信或飞书并保存；具体凭据分别在「企业微信机器人」「飞书机器人」「Slack 机器人」分组填写（飞书需填写机器人 Bot ID（App ID）/ App Secret，PC 运行 Web 控制台时需已安装 `lark-oapi`，Android 手机包已内置）。飞书后台需为应用开通「获取与发送单聊、群组消息」「以应用的身份发消息」；若开通「创建与更新卡片（cardkit:card:write）」会使用原生流式气泡，未开通时自动回退为普通消息卡片 PATCH 更新（仍回复在原消息下，不会变成独立消息）。保存后到「状态」页启动 / 停止对应机器人。
->
-> 📱 **手机端后台运行提示（Android 壳）**：若在手机 App 内运行本机 Web 控制台并承担企业微信 / 飞书机器人，请在系统「应用耗电 / 省电管理 → 应用启动管理」中为 **比特 bit** 开启「允许后台活动」（建议同时开启「允许自启动」「允许关联启动」），并在最近任务列表里锁定比特，防止「一键清理」误杀；需要彻底结束时仍可在最近任务中手动划掉。未开启「允许后台活动」时，系统会在退到后台后冻结 App，表现为锁屏或切换应用后机器人停在「收到，处理中…」或不再回复，重新打开 App 即可恢复。
->
-> 🔄 **手机端检查更新（Android 壳）**：打开 App 时后台读取仓库内 `mobile/update.json`（GitHub 主 / Gitee 镜像）并比较 `versionCode`；发现新版时在页面顶部显示提示条，点击即可用系统浏览器打开安装包下载链接（不自动下载、不自动安装；同签名覆盖安装会保留本机数据）。
+> 完整配置项（含飞书 / Slack 多平台）见 `.env.example`；聊天平台接入与鉴权细节见下方折叠说明。
+
+<details>
+<summary><b>聊天平台接入与鉴权（企业微信 / 飞书 / Slack）</b></summary>
+
+<br>
+
+- **入口鉴权**由平台后台负责：企微在机器人管理页设置「可使用成员 / 可见范围」，飞书在开发者后台设置「可用范围」，Slack 由工作区成员与 App 访问权限控制；比特不维护本地 userid / open_id 白名单。
+- **同一时间只托管一个聊天平台**：在 Web 控制台「配置 → 聊天平台机器人（总开关）→ 当前启用的机器人平台」选择企业微信或飞书并保存；具体凭据分别在「企业微信机器人」「飞书机器人」「Slack 机器人」分组填写（飞书需填写机器人 Bot ID（App ID）/ App Secret；PC 运行 Web 控制台时需已安装 `lark-oapi`，Android 手机包已内置）。保存后到「状态」页启动 / 停止对应机器人。
+- **飞书后台**需为应用开通「获取与发送单聊、群组消息」「以应用的身份发消息」；若开通「创建与更新卡片（cardkit:card:write）」会使用原生流式气泡，未开通时自动回退为普通消息卡片 PATCH 更新（仍回复在原消息下，不会变成独立消息）。
+
+</details>
 
 🤖 **不想手动敲命令？可以让编程 Agent 帮你部署**：把这份 README 交给 Claude Code / Codex / DSH 等编程 Agent，让它帮你检查环境、拉模型、填 `.env` 并启动服务；不想本地跑模型时，也可以只配云端 OpenAI 兼容 API（需支持 function calling）。
 
