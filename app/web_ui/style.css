@@ -333,6 +333,53 @@ code {
   padding-top: 8px;
   background: linear-gradient(to top, var(--bg) 78%, transparent);
 }
+.ai-disclaimer {
+  margin: 6px 0 2px;
+  text-align: center;
+  color: #a3adbd;
+  font-size: 11px;
+  line-height: 1.4;
+}
+/* 对话页锁定视口高度：只有消息列表滚动，工具栏 / 输入区 / 提示贴底固定，
+   避免整页再出现第二条滚动区域（手机端输入区不悬空、提示不随页面滑动）。 */
+body[data-tab="chat"] {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+}
+body[data-tab="chat"] .topbar,
+body[data-tab="chat"] #update-banner {
+  flex: 0 0 auto;
+}
+body[data-tab="chat"] .shell {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 0;
+}
+body[data-tab="chat"] #panel-chat.active {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+body[data-tab="chat"] .messages {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+body[data-tab="chat"] .composer-wrap {
+  position: static;
+  flex: 0 0 auto;
+}
+body[data-tab="chat"] .ai-disclaimer {
+  margin-bottom: 6px;
+}
 .image-preview {
   display: flex; align-items: center; gap: 8px;
   width: fit-content; max-width: 100%;
@@ -598,7 +645,6 @@ code {
   .brand-avatar { width: 34px; height: 34px; }
   .tab { padding: 7px 12px; font-size: 13px; }
   .shell { padding: 12px 10px 26px; }
-  .messages { max-height: calc(100vh - 270px); min-height: 38vh; }
   .msg { max-width: 92%; }
   .drawer-panel { width: min(340px, 92vw); }
   .kv { grid-template-columns: 72px 1fr; }

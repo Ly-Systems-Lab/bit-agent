@@ -7,7 +7,7 @@
   3. 手机端旧档案（active=local）：未显式指定 provider 时迁到 cloud 并落盘；
      显式 CC_VISION_PROVIDER=local 时不迁移
   4. Web 配置保存同步：未显式 provider 时按主模型 / 手机端落在 cloud
-  5. 默认 / 温柔人格：不再写「本地优先」，改为「本地运行…模型可切换本地或云端」
+  5. 默认 / 温柔人格：比特星球身份，不再写「本地优先」或工程化自我描述
 
 用法： python -X utf8 tools/test_vision_defaults.py
 """
@@ -206,11 +206,12 @@ def main():
         print("\n== 6. 人格措辞 ==")
         for pid in ("default", "warm"):
             prompt = PRESETS[pid]["prompt"]
-            check(f"人格 {pid} 不再写「本地优先」",
-                  "本地优先" not in prompt)
-            check(f"人格 {pid} 说明本地运行 + 模型可切换",
-                  "本地运行的轻量 AI 伙伴" in prompt
-                  and "模型可切换本地或云端" in prompt)
+            check(f"人格 {pid} 不再写「本地优先」或工程化自我描述",
+                  "本地优先" not in prompt
+                  and "本地运行的轻量" not in prompt
+                  and "模型可切换本地或云端" not in prompt)
+            check(f"人格 {pid} 使用比特星球身份",
+                  "比特（bit）" in prompt and "比特星球" in prompt)
     finally:
         if old_android is not None:
             os.environ["BIT_ANDROID"] = old_android

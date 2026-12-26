@@ -94,6 +94,7 @@
   // ---------------- 标签切换 ----------------
 
   function switchTab(name) {
+    document.body.dataset.tab = name;
     $all(".tab").forEach(function (t) {
       var on = t.dataset.tab === name;
       t.classList.toggle("active", on);

@@ -8,7 +8,7 @@
   <link rel="icon" type="image/png" href="/assets/tx.png">
   <link rel="stylesheet" href="/style.css">
 </head>
-<body>
+<body data-tab="chat">
   <header class="topbar">
     <div class="brand">
       <img class="brand-avatar" src="/assets/tx.png" alt="比特头像">
@@ -72,7 +72,7 @@
             <button class="btn primary" id="btn-send" type="button">发送</button>
           </div>
         </div>
-        <p class="hint">对话记录与图片保存在本机（最近 50 个会话）；工具调用进度会显示在回复气泡里。</p>
+        <p class="ai-disclaimer">回答由 AI 生成，仅供参考。</p>
       </div>
     </section>
 
@@ -89,6 +89,16 @@
         <button class="btn" id="btn-test-llm" type="button">测试大模型连接</button>
         <span id="config-result" class="result" role="status"></span>
       </div>
+      <footer class="site-footer">
+        <div>比特 bit · bit-agent <span class="sep">·</span> Copyright 2026 Ly-Systems-Lab <span class="sep">·</span> Apache-2.0</div>
+        <div>
+          <a href="https://github.com/Ly-Systems-Lab/bit-agent" target="_blank" rel="noopener">GitHub 仓库</a>
+          <span class="sep">·</span>
+          <a href="https://gitee.com/LY115LY/bit-agent" target="_blank" rel="noopener">Gitee 镜像</a>
+          <span class="sep">·</span>
+          基于 <a href="https://github.com/Ly-Systems-Lab/Agent-Ops-Nexus" target="_blank" rel="noopener">Agent-Ops-Nexus</a>
+        </div>
+      </footer>
     </section>
 
     <!-- 状态页 -->
@@ -102,19 +112,18 @@
         <h3>最近事件</h3>
         <ul id="status-notices" class="notice-list"></ul>
       </div>
+      <footer class="site-footer">
+        <div>比特 bit · bit-agent <span class="sep">·</span> Copyright 2026 Ly-Systems-Lab <span class="sep">·</span> Apache-2.0</div>
+        <div>
+          <a href="https://github.com/Ly-Systems-Lab/bit-agent" target="_blank" rel="noopener">GitHub 仓库</a>
+          <span class="sep">·</span>
+          <a href="https://gitee.com/LY115LY/bit-agent" target="_blank" rel="noopener">Gitee 镜像</a>
+          <span class="sep">·</span>
+          基于 <a href="https://github.com/Ly-Systems-Lab/Agent-Ops-Nexus" target="_blank" rel="noopener">Agent-Ops-Nexus</a>
+        </div>
+      </footer>
     </section>
   </main>
-
-  <footer class="site-footer">
-    <div>比特 bit · bit-agent <span class="sep">·</span> Copyright 2026 Ly-Systems-Lab <span class="sep">·</span> Apache-2.0</div>
-    <div>
-      <a href="https://github.com/Ly-Systems-Lab/bit-agent" target="_blank" rel="noopener">GitHub 仓库</a>
-      <span class="sep">·</span>
-      <a href="https://gitee.com/LY115LY/bit-agent" target="_blank" rel="noopener">Gitee 镜像</a>
-      <span class="sep">·</span>
-      基于 <a href="https://github.com/Ly-Systems-Lab/Agent-Ops-Nexus" target="_blank" rel="noopener">Agent-Ops-Nexus</a>
-    </div>
-  </footer>
 
   <div id="session-drawer" class="drawer" hidden>
     <div class="drawer-backdrop" data-close-drawer></div>

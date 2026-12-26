@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="License: Apache-2.0" title="许可证：Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-2E7D32?style=flat-square"></a>
-  <a href="../../releases"><img alt="Version 2.7.4" title="最新发行版：v2.7.4" src="https://img.shields.io/badge/version-2.7.4-0A7EA4?style=flat-square"></a>
+  <a href="../../releases"><img alt="Version 2.7.6" title="最新发行版：v2.7.6" src="https://img.shields.io/badge/version-2.7.6-0A7EA4?style=flat-square"></a>
   <a href="#快速开始"><img alt="Platform: Windows / Linux" title="目标平台：Windows / Linux（Python 3.11+）" src="https://img.shields.io/badge/platform-Windows%20%2F%20Linux-C51A4A?style=flat-square"></a>
   <a href="app/core/harness_edge.py"><img alt="Harness: Ollama / OpenAI-compatible" title="模型：不绑定具体型号，本地 Ollama / 云端 OpenAI 兼容，向上兼容" src="https://img.shields.io/badge/harness-Ollama%20%2B%20OpenAI--compatible-4B67B4?style=flat-square"></a>
   <a href="#设备控制协议mqtt"><img alt="Devices: MQTT · multi-device" title="设备：MQTT 多设备兼容（P4 平板 / 曼波小车 / 平衡小车为日常在用的参考实现）" src="https://img.shields.io/badge/devices-MQTT%20%C2%B7%20multi--device-660066?style=flat-square"></a>
@@ -444,6 +444,8 @@ v2 新增的测试覆盖：上下文预算与滚动摘要、上下文回显开�
 - **v2.7.2**：配置页精简平台说明（移除多余的“无需填写用户 ID / open_id / member ID”文案）；企业微信 / 飞书机器人分组统一提供「机器人 Bot ID」入口（飞书沿用 App ID）；云端大模型「最大输出 token」补充一行说明（默认 1024）。
 - **v2.7.3**：配置页为企业微信 / 飞书 / Slack 三个机器人分组补齐「机器人显示名」入口（企业微信 `WECOM_BOT_NAME`；飞书新增 `FEISHU_BOT_NAME`、Slack 新增 `SLACK_BOT_NAME`，均默认「比特」）；Slack 分组移除多余的「机器人 Bot ID（App ID）」入口（仅保留机器人显示名、Bot Token、App Token）。Web 对话气泡支持 Markdown 与 KaTeX 数学公式渲染（仅作用于 Web 前端、本地离线加载：`markdown-it` + `KaTeX`，仅 assistant 普通回复渲染，用户消息 / 斜杠命令 / 错误保持纯文本；原始 HTML 转义、链接仅 http(s) 且用系统浏览器打开、远程图片不自动加载；KaTeX 仅在出现公式时懒加载）。
 - **v2.7.4**：修复含数学公式的长会话在 Web 对话页底部出现多余空白滚动的问题（KaTeX 的 MathML 隐藏层为绝对定位，原先逃出消息列表的滚动裁剪并撑高页面；为 `.katex` 设置 `position: relative` 约束在气泡内）。
+- **v2.7.5**：调整默认 / 温柔人格与聊天能力边界：默认与温柔人格改为「比特星球小怪兽」的开放身份，不再写工程化自我描述；能力边界不再点名列举做不到的功能（如闹钟 / 计时器），改为只陈述当前真实能力、不谎报也不把路说死、不提内部硬规则 / 工具白名单，普通聊天更自然，工具调度护栏保持不变。Web「对话」页清理底部存储说明与署名，仅保留极浅色小字「回答由 AI 生成，仅供参考」；项目源、版权与署名链接移到「配置」「状态」两页底部。
+- **v2.7.6**：修复 Web 对话页布局：对话页锁定视口高度，只有消息列表区域可滚动，顶部工具栏、输入区与「回答由 AI 生成，仅供参考」固定在底部；解决手机端输入区不贴底、整页与消息区同时可滑动的双滚动问题（配置 / 状态页保持正常整页滚动）。
 
 </details>
 

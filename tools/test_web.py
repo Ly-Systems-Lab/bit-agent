@@ -1020,17 +1020,41 @@ def test_http():
               and "text/html" in hs.get("Content-Type", ""))
         code, raw, hs = _http(port, "GET", "/app.js")
         check("GET /app.js 200", code == 200 and b"sendMessage" in raw)
+        check("切换标签同步 body data-tab（对话页锁定布局）",
+              b"document.body.dataset.tab = name" in raw)
         code, raw, hs = _http(port, "GET", "/style.css")
         check("GET /style.css 200", code == 200 and b"--accent" in raw)
         check("hidden 不会被气泡样式覆盖（修复常驻转圈）",
               b"[hidden] { display: none !important; }" in raw)
         check("KaTeX 外层设为定位祖先（防止 MathML 隐藏层撑出页面底部空白）",
               b".msg .text.md .katex { font-size: 1.06em; position: relative; }" in raw)
+        check("对话页 AI 提示为极浅色小字",
+              b".ai-disclaimer" in raw and b"#a3adbd" in raw
+              and b"font-size: 11px" in raw)
+        check("对话页锁定视口高度：仅消息区滚动、输入区固定底部",
+              b'body[data-tab="chat"] {' in raw
+              and b"height: 100dvh" in raw
+              and b'body[data-tab="chat"] .messages {' in raw
+              and b"overscroll-behavior: contain" in raw
+              and 'data-tab="chat"' in page)
         check("页面按顺序加载本地 markdown-it 与渲染器，不静态加载 KaTeX",
               "/vendor/markdown-it.min.js" in page
               and "/markdown.js" in page
               and "/vendor/katex/katex.min.js" not in page
               and 'src="/app.js"' in page)
+        chat_panel = page.split('id="panel-chat"', 1)[1].split("</section>", 1)[0]
+        config_panel = page.split('id="panel-config"', 1)[1].split("</section>", 1)[0]
+        status_panel = page.split('id="panel-status"', 1)[1].split("</section>", 1)[0]
+        check("对话页保持干净：仅保留 AI 生成提示，不放存储说明与署名",
+              "回答由 AI 生成，仅供参考" in chat_panel
+              and "对话记录与图片保存在本机" not in chat_panel
+              and "site-footer" not in chat_panel
+              and "Copyright 2026" not in chat_panel)
+        check("配置页与状态页保留项目源与署名",
+              all("site-footer" in p
+                  and "github.com/Ly-Systems-Lab/bit-agent" in p
+                  and "gitee.com/LY115LY/bit-agent" in p
+                  for p in (config_panel, status_panel)))
         code, raw, hs = _http(port, "GET", "/markdown.js")
         check("GET /markdown.js 200",
               code == 200 and b"BitMarkdown" in raw

@@ -139,11 +139,17 @@ def test_fresh_agent_default_off():
               "【联网搜索】" not in sys_prompt and "【外置记忆】" not in sys_prompt)
         check("已启用的记忆/看图规则仍在",
               "【记住】" in sys_prompt and "【看图】" in sys_prompt)
-        check("能力边界规则始终存在（不声称闹钟/计时/后台推送）",
+        check("能力边界规则始终存在（不谎报；不主动列举做不到的具体功能）",
               "【能力边界】" in sys_prompt
-              and "不要声称能设置手机闹钟" in sys_prompt
-              and "未来主动推送" in sys_prompt
-              and "翻译、改写、问答" in sys_prompt)
+              and "只陈述你当前真正具备的能力" in sys_prompt
+              and "绝不编造结果" in sys_prompt
+              and "不要主动列举自己做不到的具体功能" in sys_prompt
+              and "手机闹钟" not in sys_prompt
+              and "未来主动推送" not in sys_prompt)
+        check("聊天规则保持轻松自然（普通聊天不套工程约束）",
+              "【聊天】" in sys_prompt
+              and "普通聊天时直接、自然地作答" in sys_prompt
+              and "不用像执行任务那样拘谨" in sys_prompt)
         res = inner._exec_tool("device_control", {"device": "p4", "cmd": "spin"})
         check("关闭时即使模型硬调 device_control 也被代码拒绝",
               res.get("ok") is False and "设备控制未启用" in res.get("error", ""),

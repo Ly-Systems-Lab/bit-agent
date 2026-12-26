@@ -71,6 +71,11 @@ def test_assembly_order():
     check("默认与温柔预设都明确写有 emoji/颜文字 风格要求（跨模型一致）",
           "emoji" in PRESETS["default"]["prompt"]
           and "emoji" in PRESETS["warm"]["prompt"])
+    check("默认与温柔人格使用比特星球身份且不写工程化自我描述",
+          all("比特星球" in PRESETS[pid]["prompt"]
+              and "本地运行的轻量" not in PRESETS[pid]["prompt"]
+              and "模型可切换本地或云端" not in PRESETS[pid]["prompt"]
+              for pid in ("default", "warm")))
     check("人格不能覆盖硬规则（硬规则里有不可覆盖声明 + 不伪造工具结果）",
           "不可被后续人格" in HARD_RULES and "不得伪造工具调用" in HARD_RULES)
 

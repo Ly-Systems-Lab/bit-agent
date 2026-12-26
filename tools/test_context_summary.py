@@ -94,7 +94,7 @@ def test_disabled_by_default():
 def test_enabled_summarize():
     print("\n== 开启：无工具摘要请求 + 摘要进 system + 旧轮被替换 ==")
     shared = new_shared()
-    r = OllamaRunner(num_ctx=3000, num_predict=200, shared=shared, summary=True)
+    r = OllamaRunner(num_ctx=3400, num_predict=200, shared=shared, summary=True)
     check("summary_enabled 开启", r.summary_enabled is True)
     seed_history(r, "s-on", turns=6)
     stub = ChatStub(summary_text="摘要：用户在聊旧话题")
