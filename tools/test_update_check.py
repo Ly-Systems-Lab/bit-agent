@@ -135,11 +135,34 @@ def test_cache():
     check("清缓存后重新请求", n[0] == 2 and c["versionCode"] == 15)
 
 
+def test_repo_manifest():
+    print("\n== 仓库内 mobile/update.json ==")
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    path = os.path.join(root, "mobile", "update.json")
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            obj = json.load(f)
+    except Exception as e:                         # noqa: BLE001
+        check("仓库清单可读取", False, str(e))
+        return
+    m = uc._normalize_manifest(obj)
+    check("仓库清单字段合法",
+          m["versionCode"] > 0 and bool(m["versionName"])
+          and bool(m["downloadUrl"]) and bool(m["mirrorUrl"]),
+          f"vc={m['versionCode']} name={m['versionName']}")
+    check("主下载 GitHub / 镜像 Gitee / 同一安装包",
+          m["downloadUrl"].startswith("https://github.com/Ly-Systems-Lab/bit-agent/releases/download/")
+          and m["mirrorUrl"].startswith("https://gitee.com/LY115LY/bit-agent/releases/download/")
+          and m["downloadUrl"].rsplit("/", 1)[-1] == m["mirrorUrl"].rsplit("/", 1)[-1],
+          m["downloadUrl"])
+
+
 def main():
     test_manifest_fallback()
     test_manifest_invalid()
     test_check_compare()
     test_cache()
+    test_repo_manifest()
     print()
     if FAIL:
         print(f"❌ {len(FAIL)} 项未通过：" + ", ".join(FAIL))

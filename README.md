@@ -10,6 +10,9 @@
   <a href="LICENSE"><img alt="License: Apache-2.0" title="许可证：Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-2E7D32?style=flat-square"></a>
   <a href="../../releases"><img alt="Version 2.7.6" title="最新发行版：v2.7.6" src="https://img.shields.io/badge/version-2.7.6-0A7EA4?style=flat-square"></a>
   <a href="#快速开始"><img alt="Platform: Windows / Linux" title="目标平台：Windows / Linux（Python 3.11+）" src="https://img.shields.io/badge/platform-Windows%20%2F%20Linux-C51A4A?style=flat-square"></a>
+  <a href="#android-手机端"><img alt="Android 8+" title="Android 8.0+（arm64-v8a）" src="https://img.shields.io/badge/Android-8%2B-3DDC84?style=flat-square&logo=android&logoColor=white"></a>
+  <a href="#android-手机端"><img alt="HarmonyOS compatible" title="支持安装 APK 的 HarmonyOS（如 HarmonyOS 2/3/4）；HarmonyOS NEXT 不适用" src="https://img.shields.io/badge/HarmonyOS-%E5%85%BC%E5%AE%B9-0A59F7?style=flat-square"></a>
+  <a href="../../releases"><img alt="Download Android APK" title="前往 Releases 下载 Android 安装包" src="https://img.shields.io/badge/Android-%E4%B8%8B%E8%BD%BD%E5%AE%89%E8%A3%85%E5%8C%85-3DDC84?style=flat-square&logo=android&logoColor=white"></a>
   <a href="app/core/harness_edge.py"><img alt="Harness: Ollama / OpenAI-compatible" title="模型：不绑定具体型号，本地 Ollama / 云端 OpenAI 兼容，向上兼容" src="https://img.shields.io/badge/harness-Ollama%20%2B%20OpenAI--compatible-4B67B4?style=flat-square"></a>
   <a href="#设备控制协议mqtt"><img alt="Devices: MQTT · multi-device" title="设备：MQTT 多设备兼容（P4 平板 / 曼波小车 / 平衡小车为日常在用的参考实现）" src="https://img.shields.io/badge/devices-MQTT%20%C2%B7%20multi--device-660066?style=flat-square"></a>
   <a href="requirements.txt"><img alt="Dependencies: 4" title="第三方依赖：4 个（其余为标准库）" src="https://img.shields.io/badge/dependencies-4-lightgrey?style=flat-square"></a>
@@ -102,6 +105,20 @@
 
 ---
 
+## Android 手机端
+
+<p align="center">
+  <a href="../../releases"><img alt="下载 Android 安装包" title="前往 Releases 下载最新 Android 安装包" src="https://img.shields.io/badge/Android-%E4%B8%8B%E8%BD%BD%E5%AE%89%E8%A3%85%E5%8C%85-3DDC84?style=flat-square&logo=android&logoColor=white"></a>
+</p>
+
+- **下载**：前往 [Releases](../../releases) 下载最新 `bit-agent-*.apk`（GitHub 主渠道；Gitee 镜像发布页同步提供附件）。
+- **系统要求**：Android 8.0+（arm64-v8a）；支持安装 APK 的 HarmonyOS（如 HarmonyOS 2/3/4）也可使用，HarmonyOS NEXT 不适用。
+- **首次使用**：打开 App 等待内置运行环境解压完成，在本机 Web 控制台「配置」页填写自己的模型与聊天平台凭据。安装包**不包含任何 API Key、机器人凭据或用户数据**，配置与数据只保存在你的手机上。
+- **升级**：同签名覆盖安装会保留本机配置、历史会话、人格、记忆与上传图片；新版发布后，App 打开时会在页面顶部提示更新。
+- **后台运行**：在系统「应用耗电 / 省电管理 → 应用启动管理」中为 **比特 bit** 开启「允许后台活动」（建议同时开启「允许自启动」「允许关联启动」），并在最近任务里锁定。
+
+---
+
 ## 快速开始
 
 **前置**：Python 3.11+（Windows / Linux 均可）、[Ollama](https://ollama.com/)、可选 MQTT broker（设备控制用）。
@@ -145,7 +162,7 @@ cp ENV_SKELETON.txt .env
 >
 > 📱 **手机端后台运行提示（Android 壳）**：若在手机 App 内运行本机 Web 控制台并承担企业微信 / 飞书机器人，请在系统「应用耗电 / 省电管理 → 应用启动管理」中为 **比特 bit** 开启「允许后台活动」（建议同时开启「允许自启动」「允许关联启动」），并在最近任务列表里锁定比特，防止「一键清理」误杀；需要彻底结束时仍可在最近任务中手动划掉。未开启「允许后台活动」时，系统会在退到后台后冻结 App，表现为锁屏或切换应用后机器人停在「收到，处理中…」或不再回复，重新打开 App 即可恢复。
 >
-> 🔄 **手机端检查更新（Android 壳）**：启动时后台读取固定版本清单（GitHub 主 / Gitee 镜像）并比较 `versionCode`；发现新版时在页面顶部显示提示条，点击即可用系统浏览器打开安装包下载链接（不自动下载、不自动安装；同签名覆盖安装会保留本机数据）。
+> 🔄 **手机端检查更新（Android 壳）**：打开 App 时后台读取仓库内 `mobile/update.json`（GitHub 主 / Gitee 镜像）并比较 `versionCode`；发现新版时在页面顶部显示提示条，点击即可用系统浏览器打开安装包下载链接（不自动下载、不自动安装；同签名覆盖安装会保留本机数据）。
 
 🤖 **不想手动敲命令？可以让编程 Agent 帮你部署**：把这份 README 交给 Claude Code / Codex / DSH 等编程 Agent，让它帮你检查环境、拉模型、填 `.env` 并启动服务；不想本地跑模型时，也可以只配云端 OpenAI 兼容 API（需支持 function calling）。
 

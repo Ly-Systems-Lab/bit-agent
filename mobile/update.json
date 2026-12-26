@@ -1,0 +1,7 @@
+{
+  "versionCode": 22,
+  "versionName": "0.2.10",
+  "downloadUrl": "https://github.com/Ly-Systems-Lab/bit-agent/releases/download/mobile-0.2.10/bit-agent-0.2.10.apk",
+  "mirrorUrl": "https://gitee.com/LY115LY/bit-agent/releases/download/mobile-0.2.10/bit-agent-0.2.10.apk",
+  "notes": "内置 bit-agent 2.7.6：默认人格与能力边界调整、对话页整洁与移动端视口锁定布局。覆盖安装会保留本机数据。"
+}
